@@ -9,6 +9,7 @@ import pytest
 
 from comiclib import metadata, moving
 from comiclib.chapters.index import index_path
+from comiclib.chapters.packing import chapter_folder, plain
 from conftest import open_page, read_meta, wait_until, write_index, write_meta
 
 URL = "https://example.com/comic/1/"
@@ -91,6 +92,61 @@ def test_chapter_archives_move_as_a_folder_and_their_record_follows(library):
     assert (moved / "MyComic - c001 - One.cbz").is_file() and not shelf.exists()
     meta = read_meta(library / "Uncompressed" / "SomeAuthor" / "MyComic")
     assert meta["chapters"]["folder"] == "CBZs/SomeAuthor/MyComic", meta["chapters"]
+
+
+def nested(library):
+    #chapters packed into a second folder of the comic's name, when the marks in its name hid the first from it
+    folder = comic(library, where="My Comic!!", archive=None, chapters={"folder": "CBZs/My_Comic/My_Comic", "list": [
+        {"number": 1, "label": "One", "start_page": 1, "end_page": 3}]})
+    meta = read_meta(folder)
+    meta["settings"]["cbz_path"] = "CBZs/My_Comic/My_Comic.cbz"
+    write_meta(folder, meta)
+    inner = library / "CBZs" / "My_Comic" / "My_Comic"
+    inner.mkdir(parents=True)
+    (inner / "My Comic!! - c001 - One.cbz").write_bytes(b"zip")
+    (inner.parent / "cover.png").write_bytes(b"cover")
+    return folder, inner
+
+
+def test_a_name_with_marks_in_it_is_given_the_folder_named_without_them(library):
+    folder = comic(library, where="My Comic!!", archive="CBZs/My_Comic/My_Comic.cbz")
+    assert chapter_folder(str(folder), read_meta(folder), str(library)) == str(library / "CBZs" / "My_Comic")
+    #a name that is all marks is not every other name that is
+    assert plain("!!!") != plain("???")
+
+
+def test_chapters_in_a_folder_inside_their_own_come_up_into_it(library):
+    folder, inner = nested(library)
+    planned = moving.plan(str(folder), str(library), "Uncompressed")
+    assert moving.describe(planned) == [("chapter archives: CBZs/My_Comic/My_Comic -> CBZs/My_Comic", False)]
+    moving.carry_out(planned)
+    outer = inner.parent
+    assert sorted(os.listdir(str(outer))) == ["My Comic!! - c001 - One.cbz", "cover.png"]
+    assert (folder / "0001.png").exists()
+    meta = read_meta(folder)
+    assert meta["chapters"]["folder"] == "CBZs/My_Comic", meta["chapters"]
+    assert meta["history"]["edits"][-1]["changed"] == {"chapters_folder": ["CBZs/My_Comic/My_Comic", "CBZs/My_Comic"]}
+    #the reader finds a chapter's place under the archive's old path
+    assert metadata.before_moves("CBZs/My_Comic/My Comic!! - c001 - One.cbz", metadata.moves(meta)) == [
+        "CBZs/My_Comic/My_Comic/My Comic!! - c001 - One.cbz"]
+    #and there is nothing left to bring up
+    with pytest.raises(moving.Refused, match="already"):
+        moving.plan(str(folder), str(library), "Uncompressed")
+
+
+def test_chapters_stay_in_their_folder_inside_an_authors_of_the_same_name(library):
+    folder, inner = nested(library)
+    (inner.parent / "Another Comic").mkdir()
+    with pytest.raises(moving.Refused, match="Another Comic"):
+        moving.plan(str(folder), str(library), "Uncompressed")
+
+
+def test_nested_chapters_go_with_the_folder_they_are_in(library):
+    folder, _ = nested(library)
+    move(folder, library, "Uncompressed/SomeAuthor")
+    assert (library / "CBZs" / "SomeAuthor" / "My_Comic" / "My_Comic" / "My Comic!! - c001 - One.cbz").is_file()
+    meta = read_meta(library / "Uncompressed" / "SomeAuthor" / "My Comic!!")
+    assert meta["chapters"]["folder"] == "CBZs/SomeAuthor/My_Comic/My_Comic", meta["chapters"]
 
 
 def test_an_archive_the_shelf_rule_found_is_still_found_by_it(library):
