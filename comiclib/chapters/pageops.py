@@ -298,6 +298,17 @@ def by_record(folder, cache):
          "how": "name" if line.get("file") in files else None} for line in lines]}
 
 
+def wants_numbers(folder, cache):
+    #whether numbering the files is what would settle this comic: its record names every one of them, and their
+    #names read in some other order than its pages. a comic whose names do read in order is kept from settling by
+    #something else, which numbers would not put right, and one a plugin scrapes is not the updater's to number
+    if (read_metadata(folder).get("settings") or {}).get("scraper"):
+        return False
+    recorded = by_record(folder, cache)
+    return bool(recorded) and folder_pages(folder, others=True) != [
+        page["file"] for page in recorded["pages"] if page["file"]]
+
+
 def renumber(folder, args):
     #a comic scraped without --prefix keeps the site's own names, and a site that calls one page jan.png
     #and the next 99002.jpg reads in no order at all. the alignment is what knows which file is which page,

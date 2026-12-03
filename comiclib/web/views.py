@@ -324,6 +324,7 @@ def walked_pages(args, comic):
         page["short"] = (said[shared:] if shared and len(said) > shared else said).strip(" -|:–")
     #and for the Pages dialog, what kept it from settling and what was said about its pages by hand
     return 200, {"pages": pages, "walked": True, "settled": bool(held.get("settled")),
+                 "wants_numbers": bool(held.get("wants_numbers")),
                  "report": held.get("report"), "fixes": held.get("fixes") or []}
 
 

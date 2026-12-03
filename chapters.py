@@ -15,7 +15,7 @@ from comiclib.chapters.chapterlist import edit_fixes, plan, try_archive
 from comiclib.chapters.index import alignment_path, index_path, read_index, walk
 from comiclib.chapters.pagefixes import edit_page_fixes, fixes_in
 from comiclib.chapters.packing import pack, repack, retell, standins
-from comiclib.chapters.pageops import insert_page, mark_recovered, note_page, refetch, renumber
+from comiclib.chapters.pageops import insert_page, mark_recovered, note_page, refetch, renumber, wants_numbers
 from comiclib.chapters.rewind import rewind
 from comiclib.chapters.wordpress import wordpress_index
 from comiclib import cookies, download, useragent
@@ -219,10 +219,12 @@ def main():
         saved = json.load(open(path, encoding='utf-8'))
         if args.json:
             #every page, for something that wants to offer them to choose from or to put right: how each was
-            #matched, the site's picture and its size, what kept the comic from settling, and what was said
-            #about its pages by hand
-            sizes = {line["n"]: line.get("bytes") for line in read_index(index_path(folder, args.root, args))}
+            #matched, the site's picture and its size, what kept the comic from settling, whether numbering its
+            #files would put that right, and what was said about its pages by hand
+            cache = index_path(folder, args.root, args)
+            sizes = {line["n"]: line.get("bytes") for line in read_index(cache)}
             json.dump({"comic": saved["comic"], "settled": saved.get("settled"),
+                       "wants_numbers": not saved.get("settled") and wants_numbers(folder, cache),
                        "report": saved.get("report"), "fixes": fixes_in(read_metadata(folder)),
                        "pages": [{"n": page["n"], "url": page["url"], "title": page.get("title"),
                                   "file": page.get("file"), "how": page.get("how"), "src": page.get("src"),

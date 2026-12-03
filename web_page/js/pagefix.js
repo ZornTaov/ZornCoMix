@@ -47,7 +47,9 @@ function pfSummary(wrongs) {
   const lines = [];
   lines.push(fixing.settled
     ? `<span class="good">Settled</span>: every file here is placed.`
-    : `<span class="bad">Not settled</span>: it cannot be chaptered until what is below is put right.`);
+    : fixing.wantsNumbers
+      ? `<span class="bad">Not settled</span>: the files' names do not sort in the comic's order. Press <b>Number the files</b> to put that right.`
+      : `<span class="bad">Not settled</span>: it cannot be chaptered until what is below is put right.`);
   const said = [];
   for (const problem of report.fixes || []) said.push(`<span class="bad">A fix that could not be used:</span> ${esc(problem)}`);
   if ((report.spare || []).length) said.push(`${report.spare.length} file(s) here that no page claims, listed under the table.`);
@@ -166,6 +168,7 @@ async function pfLoad() {
   fixing.report = held.report || null;
   fixing.fixes = held.fixes || [];
   fixing.settled = !!held.settled;
+  fixing.wantsNumbers = !!held.wants_numbers;
   $("pf-who").textContent = `${fixing.pages.length} page(s)`;
   pfFiles();
   pfDraw();

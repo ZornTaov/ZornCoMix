@@ -769,6 +769,11 @@ paths:
                   settled:
                     type: boolean
                     description: Present when walked is true
+                  wants_numbers:
+                    type: boolean
+                    description: >-
+                      Present when walked is true. The comic is not settled because its files' names sort in another
+                      order than its pages, which /api/renumber puts right
                   report:
                     type: object
                     nullable: true

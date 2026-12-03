@@ -55,8 +55,24 @@ def test_the_page_numbers_files_whose_names_are_in_no_order(library, comic, web)
     assert code == 200 and again["count"] == 0, again
 
 
+def test_a_comic_names_keep_from_settling_is_said_to_want_numbers(library, comic, web):
+    run("chapters.py", "align", comic, "--root", library)
+    page = web()
+    _, answer = page.call("/api/pages", {"name": "Uncompressed/MyComic"})
+    assert answer["settled"] is False and answer["wants_numbers"] is True, answer
+    #a file the record does not name is for the reader to place first, and numbering would refuse
+    (comic / "found-elsewhere.png").write_bytes(b"\x89PNG")
+    _, answer = page.call("/api/pages", {"name": "Uncompressed/MyComic"})
+    assert answer["wants_numbers"] is False, answer
+    (comic / "found-elsewhere.png").unlink()
+    run("chapters.py", "renumber", comic, "--root", library)
+    _, answer = page.call("/api/pages", {"name": "Uncompressed/MyComic"})
+    assert answer["settled"] is True and answer["wants_numbers"] is False, answer
+
+
 @pytest.mark.browser
-def test_the_pages_tab_numbers_the_files(comic, web, browser):
+def test_the_pages_tab_numbers_the_files(library, comic, web, browser):
+    run("chapters.py", "align", comic, "--root", library)
     page = web()
     open_page(browser, page.base + "/")
     edit = "document.querySelector('[data-edit=\"Uncompressed/MyComic\"]')"
@@ -65,8 +81,10 @@ def test_the_pages_tab_numbers_the_files(comic, web, browser):
     wait_until(lambda: browser.execute_script("return document.getElementById('editor').open"),
                why="the editor never opened")
     #the first new names are in what is asked, and nothing is queued until it is agreed to
+    browser.execute_script("document.getElementById('edit-pages').click()")
+    wait_until(lambda: "Press Number the files" in browser.execute_script(
+        "return document.getElementById('pf-said').textContent"), why="the tab never said what would settle it")
     browser.execute_script("window.confirm = (text) => { window.asked = text; return true; };"
-                           "document.getElementById('edit-pages').click();"
                            "document.getElementById('pf-number').click()")
     said = "return document.getElementById('pf-msg').textContent"
     wait_until(lambda: "5 file(s) numbered" in browser.execute_script(said), why="the tab never said it was done")
