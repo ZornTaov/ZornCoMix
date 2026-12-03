@@ -164,6 +164,19 @@ def is_walking(runner, name):
                for job in [runner.current] + list(runner.waiting))
 
 
+def number_label(name):
+    #what a job numbering a comic's files is called, which is also how one queued is found again
+    return "Number the files: {0}".format(name)
+
+
+def is_numbering(runner, name):
+    #numbering queued or under way. every file is renamed when its turn comes, so anything said about a file
+    #by its name in between would be about one no longer there
+    label = number_label(name)
+    return any(job is not None and job.kind == "number" and job.label == label
+               for job in [runner.current] + list(runner.waiting))
+
+
 def index_pages(args, comic):
     #how many pages this comic's record of which-page-is-which holds. counted rather than trusted, since
     #the file is written a line at a time as a walk goes and can stop anywhere
@@ -311,6 +324,7 @@ def walked_pages(args, comic):
         page["short"] = (said[shared:] if shared and len(said) > shared else said).strip(" -|:–")
     #and for the Pages dialog, what kept it from settling and what was said about its pages by hand
     return 200, {"pages": pages, "walked": True, "settled": bool(held.get("settled")),
+                 "wants_numbers": bool(held.get("wants_numbers")),
                  "report": held.get("report"), "fixes": held.get("fixes") or []}
 
 

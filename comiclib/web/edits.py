@@ -118,6 +118,27 @@ def preview_rewind(args, comic, given):
     return 200, {"lines": lines}
 
 
+def preview_number(args, comic):
+    #what numbering the files would rename, said by chapters.py in a dry run: how many, and the first few
+    script = os.path.join(os.path.dirname(os.path.abspath(args.script)), "chapters.py")
+    command = [sys.executable, "-u", script, "renumber", comic.folder, "--root", args.root, "--dry-run"]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace",
+                              env=dict(os.environ, PYTHONUNBUFFERED="1"), timeout=600)
+    except subprocess.SubprocessError as error:
+        return 500, {"error": "could not work out the numbers: {0}".format(error)}
+    lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
+    if done.returncode != 0:
+        if any("has not been lined up yet" in line for line in lines):
+            return 400, {"error": "nothing says which file is which page yet. Press Line it up again, or Walk it "
+                                  "again if it was never walked, and then number the files"}
+        said = [line for line in lines if line.startswith("ERROR")]
+        return 400, {"error": (said[0][len("ERROR: "):] if said else (done.stderr or "that did not work"))[:600]}
+    count = next((int(found.group(1)) for found in (re.search(r": (\d+) file\(s\) to (?:number|rename),", line)
+                                                    for line in lines) if found), 0)
+    return 200, {"count": count, "names": [line for line in lines if "  ->  " in line]}
+
+
 def fix_chapter(args, comic, given):
     #one correction to one boundary, run through chapters.py so that the page and the command line mean
     #exactly the same thing by it. it takes a moment rather than a job: nothing is fetched and nothing is

@@ -20,12 +20,13 @@ from comiclib.paths import PROJECT
 from comiclib.web.adding import add_with_plugin, parse_entries
 from comiclib.web.edits import discard_walk, fix_chapter, fix_page, insert_page, preview_move, save_config
 from comiclib.web.edits import save_settings
-from comiclib.web.edits import comicinfo_view, cookie_value, preview_rewind, save_comicinfo, try_chapter_list
+from comiclib.web.edits import comicinfo_view, cookie_value, preview_number, preview_rewind, save_comicinfo
+from comiclib.web.edits import try_chapter_list
 from comiclib.web.elementpaths import element_settings, save_elements
 from comiclib.web.jobs import EACH_ADDRESS, LogTee, Runner
 from comiclib.web.uploads import KINDS as upload_kinds, discard, pending, plan, receive
 from comiclib.web.views import chapters_label, comic_detail, config_view, find_comic, is_running, job_view
-from comiclib.web.views import is_moving, is_rewinding, is_walking, walk_needed
+from comiclib.web.views import is_moving, is_numbering, is_rewinding, is_walking, walk_needed
 from comiclib.web.views import library_view, walked_pages
 
 #the page, read afresh on every request so editing it needs no restart. it stays beside the scripts, where
@@ -381,6 +382,9 @@ def make_handler(runner, args, tee):
                     self.reply({"error": "that comic is being scraped right now"}, 409)
                 elif is_moving(runner, name):
                     self.reply({"error": "that comic is being moved; reopen it once the move has finished"}, 409)
+                elif is_numbering(runner, name):
+                    self.reply({"error": "that comic's files are being numbered; put the page in once that has "
+                                         "finished"}, 409)
                 else:
                     status, result = insert_page(with_config(args), comic, body)
                     self.reply(result, status)
@@ -411,6 +415,9 @@ def make_handler(runner, args, tee):
                 elif is_walking(runner, name):
                     self.reply({"error": "that comic is waiting to be walked again; say this once the walk has "
                                          "finished"}, 409)
+                elif is_numbering(runner, name):
+                    self.reply({"error": "that comic's files are being numbered; say this once that has "
+                                         "finished"}, 409)
                 else:
                     status, result = fix_page(with_config(args), comic, body)
                     self.reply(result, status)
@@ -435,6 +442,30 @@ def make_handler(runner, args, tee):
                 else:
                     job = runner.submit_walk(name)
                     self.reply({"queued": job.id, "label": job.label})
+            elif path == "/api/renumber":
+                name = str(body.get("name") or "")
+                comic = find_comic(args, name)
+                if comic is None:
+                    self.reply({"error": "no comic named {0}".format(name)}, 404)
+                elif (comic.metadata.get("settings") or {}).get("scraper"):
+                    self.reply({"error": "another program scrapes this comic, through its plugin, and its pages are "
+                                         "numbered as the plugin's runs take them in"}, 400)
+                elif is_running(runner, name):
+                    self.reply({"error": "that comic is being scraped right now"}, 409)
+                elif is_moving(runner, name):
+                    self.reply({"error": "that comic is being moved; reopen it once the move has finished"}, 409)
+                elif is_rewinding(runner, name) or is_walking(runner, name):
+                    self.reply({"error": "that comic is waiting to go back to an earlier page or to be walked again; "
+                                         "number its files once that has finished"}, 409)
+                elif is_numbering(runner, name):
+                    self.reply({"error": "that comic's files are already being numbered"}, 409)
+                else:
+                    #worked out now as well as when its turn comes, as a move is
+                    status, result = preview_number(with_config(args), comic)
+                    if status == 200 and not body.get("dry_run"):
+                        job = runner.submit_number(name)
+                        result.update(queued=job.id, label=job.label)
+                    self.reply(result, status)
             elif path == "/api/discardwalk":
                 name = str(body.get("name") or "")
                 comic = find_comic(args, name)

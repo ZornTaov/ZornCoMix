@@ -769,6 +769,11 @@ paths:
                   settled:
                     type: boolean
                     description: Present when walked is true
+                  wants_numbers:
+                    type: boolean
+                    description: >-
+                      Present when walked is true. The comic is not settled because its files' names sort in another
+                      order than its pages, which /api/renumber puts right
                   report:
                     type: object
                     nullable: true
@@ -948,6 +953,58 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /api/renumber:
+    post:
+      tags: [Chapters]
+      summary: Preview or queue numbering a comic's files
+      description: >-
+        Queues a job that lines the comic up, puts each page's number in front of its file's name (chapters.py
+        renumber), and writes its archives again under the new names. New pages are numbered from then on. The
+        numbers come from the alignment, or where it cannot settle, from the file names the scrape recorded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                dry_run:
+                  type: boolean
+                  description: Preview only, do not queue the job
+      responses:
+        "200":
+          description: Preview or queued job
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    description: How many files would be renamed
+                  names:
+                    type: array
+                    items:
+                      type: string
+                    description: The first few, as "old  ->  new"
+                  queued:
+                    type: integer
+                    description: Job ID (when not dry_run)
+                  label:
+                    type: string
+                    description: Job label (when not dry_run)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/ServerError"
 
   /api/insert:
     post:

@@ -171,7 +171,7 @@ def test_the_editor_shows_one_tab_at_a_time_and_its_foot_follows(scraped, web, b
         " [...document.querySelectorAll('#editor .edit-foot button')].filter((b) => b.offsetParent).map((b) => b.id)]")
     assert shown() == [["settings"], ["edit-save", "edit-save-update"]], shown()
     expected = {"edit-boundaries": ["chapters", ["bd-reset", "edit-save", "edit-save-update"]],
-                "edit-pages": ["pages", ["pf-walk", "pf-align", "pf-reset"]],
+                "edit-pages": ["pages", ["pf-walk", "pf-align", "pf-number", "pf-reset"]],
                 "edit-comicinfo": ["comicinfo", ["ci-save"]],
                 "edit-history": ["history", []]}
     for tab, (panel, buttons) in expected.items():

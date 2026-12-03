@@ -47,7 +47,9 @@ function pfSummary(wrongs) {
   const lines = [];
   lines.push(fixing.settled
     ? `<span class="good">Settled</span>: every file here is placed.`
-    : `<span class="bad">Not settled</span>: it cannot be chaptered until what is below is put right.`);
+    : fixing.wantsNumbers
+      ? `<span class="bad">Not settled</span>: the files' names do not sort in the comic's order. Press <b>Number the files</b> to put that right.`
+      : `<span class="bad">Not settled</span>: it cannot be chaptered until what is below is put right.`);
   const said = [];
   for (const problem of report.fixes || []) said.push(`<span class="bad">A fix that could not be used:</span> ${esc(problem)}`);
   if ((report.spare || []).length) said.push(`${report.spare.length} file(s) here that no page claims, listed under the table.`);
@@ -166,6 +168,7 @@ async function pfLoad() {
   fixing.report = held.report || null;
   fixing.fixes = held.fixes || [];
   fixing.settled = !!held.settled;
+  fixing.wantsNumbers = !!held.wants_numbers;
   $("pf-who").textContent = `${fixing.pages.length} page(s)`;
   pfFiles();
   pfDraw();
@@ -291,10 +294,10 @@ $("pf-reset").addEventListener("click", () => {
 });
 $("pf-align").addEventListener("click", () => pfSend({ align: true }, "Lining the comic up again…"));
 
-//a walk from the start is a queued job of minutes, not an answer to wait on: the dialog follows it while it is
-//open, saying what the walk is doing, and reads the pages again once it is done
+//a walk from the start, or numbering every file, is a queued job of minutes, not an answer to wait on: the dialog
+//follows it while it is open, saying what it is doing, and reads the pages again once it is done
 let pfWalking = null;
-async function pfFollowWalk(id) {
+async function pfFollow(id, doing, stopped, finished) {
   pfWalking = id;
   const msg = $("pf-msg");
   while (pfWalking === id && $("editor").open && editing && editing.name === fixing.name) {
@@ -308,7 +311,7 @@ async function pfFollowWalk(id) {
     const live = [state.current].concat(state.waiting || []).find((job) => job && job.id === id);
     if (live) {
       msg.className = "msg";
-      msg.textContent = live.started ? `Walking: ${live.doing || "starting…"}` : "Waiting its turn behind what is running…";
+      msg.textContent = live.started ? `${doing}: ${live.doing || "starting…"}` : "Waiting its turn behind what is running…";
       await new Promise((done) => setTimeout(done, 2000));
       continue;
     }
@@ -316,7 +319,7 @@ async function pfFollowWalk(id) {
     pfWalking = null;
     try { await pfLoad(); } catch (error) { /* said below either way */ }
     msg.className = done.error ? "msg bad" : fixing.settled ? "msg good" : "msg";
-    msg.textContent = done.error ? `The walk stopped: ${done.error}` : `Walked again: ${done.outcome || "done"}.`;
+    msg.textContent = done.error ? `${stopped}: ${done.error}` : `${finished}: ${done.outcome || "done"}.`;
     return;
   }
 }
@@ -325,9 +328,29 @@ $("pf-walk").addEventListener("click", async () => {
     + "Nothing is downloaded, but every page is visited, which takes a while on a long comic. Page fixes said by hand are kept.")) return;
   try {
     const queued = await post("/api/walkagain", { name: fixing.name });
-    pfFollowWalk(queued.queued);
+    pfFollow(queued.queued, "Walking", "The walk stopped", "Walked again");
   } catch (error) {
     $("pf-msg").className = "msg bad";
     $("pf-msg").textContent = error.message;
+  }
+});
+
+//the first few new names are shown before anything is queued. files numbered already can still have an archive
+//under the old names, when writing it was stopped last time, so that is offered rather than refused
+$("pf-number").addEventListener("click", async () => {
+  const msg = $("pf-msg"), name = fixing.name;
+  msg.className = "msg"; msg.textContent = "Working out the numbers…";
+  try {
+    const plan = await post("/api/renumber", { name: name, dry_run: true });
+    msg.textContent = "";
+    const asked = plan.count
+      ? `Number ${plan.count} file(s), and write the archive again?\n\n${plan.names.join("\n")}${plan.count > plan.names.length ? "\n…" : ""}`
+      : "Every file carries its number already. Write the archive again anyway?";
+    if (!confirm(asked)) return;
+    const queued = await post("/api/renumber", { name: name });
+    pfFollow(queued.queued, "Numbering", "Numbering stopped", "Finished");
+  } catch (error) {
+    msg.className = "msg bad";
+    msg.textContent = error.message;
   }
 });
