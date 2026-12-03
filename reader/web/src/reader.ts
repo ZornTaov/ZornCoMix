@@ -1,7 +1,7 @@
 // a comic open for reading: the page or pages on screen, the ones either side already decoded so a turn is
 // instant, and the menu a tap in the middle brings up. where the reader is up to goes to the server as it
 // changes, by page rather than by number, so it survives the comic growing or being renumbered.
-import { api, type StandIn } from "./api";
+import { api, type Comic, type StandIn } from "./api";
 import { attachGestures } from "./gestures";
 import { bookmarkList, chapterOf, chapterTarget, enlarged, keyAction, type Bookmark, panRange, pinched, swipeTurns, tapAction, TRIAL_PAGES, trialKept, typedPage, viewOf, views, wanted, type Zoom, ZOOM_MAX, zigzag } from "./layout";
 import { Strip } from "./strip";
@@ -12,7 +12,7 @@ import { embedFor } from "./media";
 
 const CACHE = 24;
 
-export async function openReader(root: HTMLElement, id: string, startAt: number | null, leave: () => void,
+export async function openReader(root: HTMLElement, id: string, startAt: number | null, leave: (from: Comic) => void,
                                  trial = false): Promise<() => void> {
   const [comic, global] = await Promise.all([api.comic(id), api.settings().catch(() => ({}))]);
   let own: Partial<Settings> = clean(comic.settings || {});
@@ -471,7 +471,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
           <button data-act="more">More…</button>
         </div>
       </footer>`;
-    menu.querySelector<HTMLButtonElement>('[data-act="back"]')!.onclick = () => { save(true); leave(); };
+    menu.querySelector<HTMLButtonElement>('[data-act="back"]')!.onclick = () => { save(true); leave(comic); };
     // the place is saved first, so coming back from the info page opens the comic where it was left
     menu.querySelector<HTMLButtonElement>('[data-act="info"]')!.onclick = () => {
       save(true);
@@ -717,7 +717,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       window.clearTimeout(saveTimer);
       saveTimer = undefined;
       await api.forgetProgress(comic.id).catch(() => undefined);
-      leave();
+      leave(comic);
     };
     sheet.querySelector<HTMLButtonElement>('[data-act="close"]')!.onclick = () => sheet.classList.add("hidden");
     sheet.addEventListener("pointerdown", (event) => event.stopPropagation());
@@ -896,7 +896,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     const action = keyAction(event.key, event.shiftKey, settings.direction);
     if (!action) return;
     event.preventDefault();
-    if (action === "menu") return event.key === "Escape" && menu.classList.contains("hidden") ? (save(), leave()) : toggleMenu();
+    if (action === "menu") return event.key === "Escape" && menu.classList.contains("hidden") ? (save(), leave(comic)) : toggleMenu();
     if (action === "first") return go(0);
     if (action === "last") return go(comic.pages.length - 1);
     if (action === "ahead" || action === "behind") return jumpBy(action === "ahead" ? 10 : -10);

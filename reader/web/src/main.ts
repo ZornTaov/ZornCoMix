@@ -3,12 +3,13 @@
 // #/info/<comic>[/edit] what a comic is and where it came from, /edit with its form open, so the back button and
 // a bookmark all do what they should
 import "./style.css";
+import type { Comic } from "./api";
 import { esc } from "./dom";
 import { openInfo } from "./info";
 import { browseHash, openLibrary, rememberedBrowse } from "./library";
 import { openReader } from "./reader";
 import { type Route, screens } from "./routing";
-import type { Browse } from "./shelves";
+import { type Browse, pathOf } from "./shelves";
 import { watchUnderway } from "./underway";
 
 const root = document.getElementById("app")!;
@@ -19,6 +20,13 @@ let lastBrowse = "";
 // to in this page's history, and goes to the library instead
 let shownBefore = false;
 const begin = screens();
+
+// where a comic is closed to when the library was never shown in this page: opened from a bookmark, or the page
+// reloaded under it, as a phone does to a tab it put aside part way through a chapter
+function homeOf(comic: Comic): string {
+  const browse = rememberedBrowse();
+  return browseHash(browse, pathOf(comic, browse));
+}
 
 async function route() {
   close();
@@ -44,7 +52,7 @@ async function route() {
     } else if (reading) {
       document.body.classList.add("reading");
       const opened = now.keep(await openReader(box, reading[1], reading[2] !== undefined ? Number(reading[2]) - 1 : null,
-                                               () => { location.hash = lastBrowse || browseHash(rememberedBrowse()); },
+                                               (from) => { location.hash = lastBrowse || homeOf(from); },
                                                reading[3] !== undefined));
       // nor is the address rewritten: it is a later route's now
       if (!opened) return;
