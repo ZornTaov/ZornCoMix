@@ -105,12 +105,12 @@ test("release and PR package-cache inputs hash the same files despite different 
   for (const image of main) for (const file of image.files) assert.ok(read(file).length > 0);
 });
 
-test("only current same-repository PR builds get shared-cache write access", () => {
+test("only current same-repository PRs publish, and none gets the base branch's token or caches to write", () => {
   const workflow = read(workflows[1]);
   const image = imageJob(workflows[1]);
   assert.match(image, /if: needs\.current\.outputs\.build == 'true' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(image, /^    cache-mode: write$/m);
-  assert.equal((workflow.match(/cache-mode:/g) ?? []).length, 1);
+  assert.match(workflow, /^on:\n  pull_request:\n/m);
+  assert.doesNotMatch(workflow, /^ *(?:pull_request_target|cache-mode):/m);
   assert.match(image, /outputs: type=image,name=\$\{\{ env\.IMAGE \}\},push-by-digest=true,name-canonical=true,push=true/);
   assert.match(image, /await publish\(/);
 });
