@@ -1091,6 +1091,9 @@ paths:
     post:
       tags: [Library]
       summary: Preview or execute moving a comic to another folder
+      description: >-
+        Given the folder the comic is already in, its pages stay, and chapter archives in a folder of its name
+        inside another of its name come up into the outer one; with none to bring up it is refused.
       requestBody:
         required: true
         content:

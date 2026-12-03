@@ -10,7 +10,7 @@ import re
 from comiclib import metadata as sidecar
 from comiclib.cbz import NEW_SHELF, PAGES_TREE, SHELF, default_path, on_other_shelf, shelf, shelves
 from comiclib.chapters.index import index_path
-from comiclib.chapters.packing import chapter_folder
+from comiclib.chapters.packing import chapter_folder, plain
 from comiclib.metadata import METADATA_FILE
 from comiclib.pages import PICTURE
 
@@ -23,11 +23,6 @@ pictures = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 class Refused(Exception):
     #a move that would not leave the comic whole, said in a way that says what to do instead
     pass
-
-
-def plain(text):
-    #the same name however its words are joined, as the chapter shelf reads it: My_Comic is My Comic
-    return re.sub(r'[\s_\-.]+', ' ', text).strip().lower()
 
 
 def same(one, other):
@@ -149,6 +144,47 @@ def places(root, under, max_depth=5, shelf=None):
     return sorted(found, key=str.lower)
 
 
+def lift(folder, root, where):
+    #a comic told to go where it is already: its pages have nowhere to go, but its chapter archives may be in a
+    #folder of its name inside another of its name - My_Comic/My_Comic - and those come up into the outer one.
+    #only out of a folder holding no other comic: an author's is sometimes named as their comic is
+    metadata = sidecar.load(os.path.join(folder, METADATA_FILE))
+    recorded = (metadata.get("chapters") or {}).get("folder")
+    inner = full(recorded, root) if recorded else None
+    outer = os.path.dirname(inner) if inner else None
+    if not (inner and os.path.isdir(inner) and own_folder(inner, folder) and own_folder(outer, folder)):
+        raise Refused("it is in {0} already".format(where))
+    others = [name for name in os.listdir(outer) if not name.startswith(".")
+              and not same(os.path.join(outer, name), inner)
+              and (name.lower().endswith(".cbz") or os.path.isdir(os.path.join(outer, name)))]
+    if others:
+        raise Refused("it is in {0} already, and {1} holds other comics too ({2}), so its chapter archives stay "
+                      "in a folder of their own".format(where, relative(outer, root), ", ".join(others[:3])))
+    clash = sorted(name for name in os.listdir(inner) if os.path.exists(os.path.join(outer, name)))
+    if clash:
+        raise Refused("{0} is already there; move or rename that first".format(
+            relative(os.path.join(outer, clash[0]), root)))
+    settings = metadata.get("settings") or {}
+    archive = full(settings["cbz_path"], root) if settings.get("cbz_path") else default_path(folder)
+    moves = [(inner, outer, "chapter archives"), (folder, folder, "pages")]
+    return {"folder": folder, "root": root, "name": relative(folder, root), "to": relative(folder, root),
+            "new_folder": folder, "moves": moves, "stays": [], "metadata": metadata, "archive": archive,
+            "archive_to": None, "chapters_to": outer, "index": None}
+
+
+def renames(moves):
+    #each move as the renames that make it. pages staying where they are need none, though the move is written
+    #down with them; a folder coming up into the one it is in is there already, so what is in it goes one by one
+    for source, target, _ in moves:
+        if same(source, target):
+            continue
+        if same(os.path.dirname(source), target):
+            for name in sorted(os.listdir(source)):
+                yield os.path.join(source, name), os.path.join(target, name)
+        else:
+            yield source, target
+
+
 def plan(folder, root, into, max_depth=5):
     #what moving this comic into that folder of the library would do, without doing any of it. raises
     #Refused for a move that cannot be made whole, before anything is touched
@@ -161,7 +197,7 @@ def plan(folder, root, into, max_depth=5):
             PAGES_TREE.title()))
     new_folder = os.path.join(root, *parts, name)
     if same(new_folder, folder):
-        raise Refused("it is in {0} already".format("/".join(parts) or "the top of the library"))
+        return lift(folder, root, "/".join(parts) or "the top of the library")
     if within(new_folder, folder):
         raise Refused("a comic cannot be moved into its own folder")
     if len(parts) + 1 > max_depth:
@@ -216,7 +252,10 @@ def plan(folder, root, into, max_depth=5):
     chapters_to = None
     if chapters.get("folder") or chapters.get("list"):
         held = chapter_folder(folder, metadata, root)
-        if os.path.isdir(held):
+        if any(within(held, source) for source, _, _ in moves):
+            #in the archive's own folder, which is going already and takes them with it
+            chapters_to = placed(held, moves)
+        elif os.path.isdir(held):
             target, why = filed_like(held, folder, new_folder)
             if target and not own_folder(held, folder):
                 target, why = None, "it is not named after the comic, so it may hold more than this comic"
@@ -245,7 +284,7 @@ def describe(planned):
     #a line for each thing the move does, and whether it is something left behind, which wants noticing
     root = planned["root"]
     lines = [("{0}: {1} -> {2}".format(what, relative(source, root), relative(target, root)), False)
-             for source, target, what in planned["moves"]]
+             for source, target, what in planned["moves"] if not same(source, target)]
     lines += [("{0} stays where it is: {1}".format(relative(path, root), why), True)
               for path, why in planned["stays"]]
     if planned["index"]:
@@ -296,7 +335,7 @@ def carry_out(planned):
     root, moves = planned["root"], planned["moves"]
     done, made = [], []
     try:
-        for source, target, _ in moves:
+        for source, target in list(renames(moves)):
             made += make_folders(os.path.dirname(target))
             os.rename(source, target)
             done.append((source, target))
@@ -329,7 +368,7 @@ def moved_metadata(planned):
     root, moves = planned["root"], planned["moves"]
     metadata = planned["metadata"]
     settings = dict(metadata.get("settings") or {})
-    changed = {"folder": [planned["name"], planned["to"]]}
+    changed = {"folder": [planned["name"], planned["to"]]} if planned["name"] != planned["to"] else {}
     if settings.get("output"):
         settings["output"] = planned["to"]
     stored = settings.get("cbz_path")

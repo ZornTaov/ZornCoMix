@@ -26,6 +26,14 @@ def tidy_name(text):
     return text[:70].strip() or "Chapter"
 
 
+def plain(text):
+    #the same name however its words are joined or punctuated: a shelf folder named My_Comic is the folder of
+    #My Comic, and of My Comic!!, whose marks were left off it - read as another comic's, it was given a second
+    #My_Comic inside it. only ascii marks go, since what other scripts write their vowels with is no letter to
+    #python, and a name that is nothing but marks is kept as it is
+    return re.sub(r'[\s!-/:-@\[-`{-~]+', ' ', text).strip().lower() or text.strip().lower()
+
+
 def chapter_folder(folder, metadata, root=None, given=None):
     #the comic's own folder inside the archive shelf: a reader that dislikes loose .cbz files in a shelf
     #is happy with one folder per comic. a comic whose single archive already sits in a folder of its own
@@ -50,10 +58,7 @@ def chapter_folder(folder, metadata, root=None, given=None):
         if not found:
             return os.path.abspath(folder) + "_chapters"
         full = os.path.join(found, os.path.relpath(os.path.abspath(folder), tree)) + ".cbz"
-    #the same name however its words are joined: a shelf folder named My_Comic is the folder of My Comic
-    def plain(text):
-        return re.sub(r'[\s_\-.]+', ' ', text).strip().lower()
-    name = os.path.basename(os.path.abspath(folder))
+    name =os.path.basename(os.path.abspath(folder))
     if plain(os.path.basename(os.path.dirname(full))) == plain(name):
         return os.path.dirname(full)
     return full[:-4] if full.lower().endswith(".cbz") else full
