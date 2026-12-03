@@ -12,7 +12,7 @@ import time
 import traceback
 import zipfile
 
-from comiclib import moving, pluginfetch, plugins
+from comiclib import cbz, moving, pluginfetch, plugins
 from comiclib.batch import (chapter_step, kill_tree, own_group, run_batch, select_comics, stopped_code,
                             with_config)
 from comiclib.chapters.index import index_path, numbering_trouble, set_aside, set_aside_pages
@@ -25,7 +25,7 @@ from comiclib.paths import config_folder
 from comiclib.web.edits import rewind_command
 from comiclib.web.uploads import Refused, mark_queued, place
 from comiclib.web.views import chapters_label, comicinfo_label, find_comic, job_view, move_label, rewind_label
-from comiclib.web.views import walk_label
+from comiclib.web.views import number_label, walk_label
 
 #how far back the page's Recent list reaches. it is kept in the config folder, so a restart - which a
 #restart file makes routine - does not empty it; and capped by count too, against a week of something
@@ -676,6 +676,57 @@ class Runner:
 
         return self.submit(Job("walk", walk_label(name), work))
 
+    def submit_number(self, name):
+        #a comic saved without page numbers given them: lined up afresh, since pages may have come since, its
+        #files renamed, and its archives written again under the new names. in the queue, so no scrape is
+        #saving a page while they are renamed
+        def work(job):
+            args = with_config(self.args)
+            comic = find_comic(args, name)
+            if comic is None:
+                job.error = "there is no comic named {0} any more".format(name)
+                print("ERROR: {0}: {1}".format(job.label, job.error), flush=True)
+                return 1
+            script = os.path.join(os.path.dirname(os.path.abspath(args.script)), "chapters.py")
+
+            def run(step, stoppable=True):
+                print("{0}: {1} ...".format(name, step[0]), flush=True)
+                process = subprocess.Popen([sys.executable, script, step[0], comic.folder, "--root", args.root]
+                                           + step[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                           errors="replace", env=dict(os.environ, PYTHONUNBUFFERED="1"), **own_group())
+                #renaming is over in moments, and killed part way leaves files under names that are no page's
+                job.process = process if stoppable else None
+                said = []
+                for line in process.stdout:
+                    print("  " + line.rstrip(), flush=True)
+                    if line.strip():
+                        job.doing = "{0}: {1}".format(step[0], line.strip())
+                        said.append(line.strip())
+                return process.wait(), said
+
+            #not settling is an answer too: names in no order never do, and renumber has the record to go by
+            run(["align"])
+            if job.cancel.is_set():
+                return stopped_code
+            code, said = run(["renumber"], stoppable=False)
+            if code != 0:
+                errors = [line for line in said if line.startswith("ERROR")]
+                job.error = errors[0][len("ERROR: "):] if errors else \
+                    "chapters.py renumber stopped with exit code {0}; its output is in the log".format(code)
+                return code
+            step = archive_step(comic, args)
+            if step:
+                code = stopped_code if job.cancel.is_set() else run(step)[0]
+                if code != 0 or job.cancel.is_set():
+                    job.error = "the files are numbered, but the archive still has the old names; press Number the " \
+                                "files again to write it"
+                    return code or stopped_code
+            renamed = next((line.split(" ")[0] for line in said if line.endswith("file(s) renamed.")), None)
+            job.outcome = "{0} file(s) numbered".format(renamed) if renamed else "every file was numbered already"
+            return 0
+
+        return self.submit(Job("number", number_label(name), work))
+
 
 #a comic to have a chapter at each of its addresses, given where a size to cut at would go: either is the
 #one way the comic is cut, so the add and chapterize jobs carry them in one slot and only the steps differ
@@ -687,6 +738,18 @@ def cut_step(every):
     if every == EACH_ADDRESS:
         return ["chapters", "--each-address", "--save"]
     return ["chapters", "--every", str(every), "--save"]
+
+
+def archive_step(comic, args):
+    #the chapters.py step that writes a comic's archives again after its files were renamed, or None for a
+    #comic that keeps none
+    settings = comic.metadata.get("settings") or {}
+    if settings.get("cbz") is False:
+        return None
+    if (comic.metadata.get("chapters") or {}).get("list"):
+        return ["pack"]
+    archive = cbz.resolved(settings.get("cbz_path"), comic.folder, args.root) or cbz.default_path(comic.folder)
+    return ["repack", "--cbz", archive] if os.path.isfile(archive) else None
 
 
 def remember_chapters(comic, listing, every=None, make_folder=False):

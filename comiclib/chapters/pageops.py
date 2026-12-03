@@ -1,6 +1,7 @@
 #work on a comic's pages themselves: fetching one again, numbering them all, putting in one the comic's own
 #links skip, and noting one found somewhere else. each keeps the index and the alignment in step, since
 #they are what say which file is which page.
+import collections
 import json
 import os
 import re
@@ -10,7 +11,7 @@ import requests
 
 from comiclib import cookies
 from comiclib.chapters import pagefixes
-from comiclib.chapters.align import do_align
+from comiclib.chapters.align import do_align, recovered_files
 from comiclib.download import fetch
 from comiclib.exits import MirrorError
 from comiclib.standin import note_body, note_name
@@ -18,7 +19,8 @@ from comiclib.chapters.index import alignment_path, index_path, joined_pages, on
 from comiclib.chapters.links import page_at, same_page
 from comiclib.chapters.packing import repack
 from comiclib.metadata import now_stamp as time_stamp, read as read_metadata, write as write_metadata, write_json
-from comiclib.pages import numbered_name, page_number, reading_order, saved_name, sort_key, type_from_bytes
+from comiclib.pages import listing as folder_pages, numbered_name, page_number, reading_order, saved_name
+from comiclib.pages import sort_key, type_from_bytes
 
 
 def note_page(folder, args):
@@ -278,16 +280,41 @@ def refetch(folder, args):
     return 1 if failed else 0
 
 
+def by_record(folder, cache):
+    #the pages as the comic's own record names their files, for names that sort in no order the pages can be
+    #lined up by - the very comic that wants numbering. a scrape writes down the name it saved each page
+    #under, so where every file here is named by exactly one line there is nothing to work out. None where a
+    #file is named by none or by two, or where anything was said by hand, which only the alignment goes by
+    metadata = read_metadata(folder)
+    if not os.path.exists(cache) or pagefixes.fixes_in(metadata) or recovered_files(folder, metadata):
+        return None
+    lines, files = read_index(cache), set(folder_pages(folder, others=True))
+    named = collections.Counter(line.get("file") for line in lines)
+    if not files or any(named[name] != 1 for name in files):
+        return None
+    return {"comic": folder, "settled": True, "report": {}, "pages": [
+        {"n": line["n"], "url": line["url"], "title": line.get("title"), "src": line.get("src"),
+         "file": line["file"] if line.get("file") in files else None,
+         "how": "name" if line.get("file") in files else None} for line in lines]}
+
+
 def renumber(folder, args):
     #a comic scraped without --prefix keeps the site's own names, and a site that calls one page jan.png
-    #and the next 99002.jpg reads in no order at all. the alignment is the only thing that knows which
-    #file is which page, so the numbers come from there and from nothing else.
+    #and the next 99002.jpg reads in no order at all. the alignment is what knows which file is which page,
+    #so the numbers come from there, or where it could not settle, from the names the scrape wrote down
     cache = index_path(folder, args.root, args)
     alignment = alignment_path(cache)
-    if not os.path.exists(alignment):
+    saved = None
+    if os.path.exists(alignment):
+        with open(alignment, encoding='utf-8') as f:
+            saved = json.load(f)
+    recorded = None if saved and saved.get("settled") else by_record(folder, cache)
+    if recorded:
+        saved = recorded
+        print("Every file here is named in the comic's own record, so the numbers come from that.")
+    if saved is None:
         print("ERROR: {0} has not been lined up yet. Run: chapters.py index {0}".format(folder))
         return 2
-    saved = json.load(open(alignment, encoding='utf-8'))
     if not saved.get("settled") and not args.force:
         print("ERROR: this comic's alignment is not settled, so which file is which page is not certain "
               "and numbering them would write that uncertainty into their names. Sort the alignment out "
@@ -299,6 +326,10 @@ def renumber(folder, args):
     named = {}
     if original or getattr(args, "site_names", False):
         named = {page["n"]: site_name(folder, page["src"], page["file"]) for page in filed if page.get("src")}
+    elif recorded and not (read_metadata(folder).get("settings") or {}).get("prefix"):
+        #never numbered, so a number a name opens with is the site's own and stays: the next run saves the
+        #newest page again as its number and the whole of that name, and would leave a second copy beside it
+        named = {page["n"]: page["file"] for page in filed}
     #a page keeps the very name the site gave it - the name that finds it again when searching for it -
     #unless those names would not read in the comic's order, or two pages share one. then every page
     #carries its number in front of it, which keeps both the name and the order
