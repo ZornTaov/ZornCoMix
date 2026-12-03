@@ -1,10 +1,11 @@
-# the workflow and registry helper come from the base branch, never from a PR's edited workflow.
-# only branches in this repository may publish: a fork's code never runs with registry write access.
+# only branches in this repository may publish: github gives a fork's pull_request a read-only token, whatever
+# its workflow asks for. pull_request_target would hand it a writing one, and github blocks that in public
+# repositories. a PR with merge conflicts runs nothing here, so one closed with them keeps its images.
 name: PR images
 run-name: "PR #${{ github.event.pull_request.number }} images: ${{ github.event.action }}"
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, closed]
 
 permissions:
@@ -43,8 +44,6 @@ jobs:
   image:
     needs: current
     if: needs.current.outputs.build == 'true' && github.event.pull_request.head.repo.full_name == github.repository
-    # pull_request_target defaults to read-only; only trusted same-repository heads may refresh shared caches
-    cache-mode: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -123,7 +122,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
-          # same scopes as release/nightly/main builds, so a PR can reuse and refresh their layers
+          # same scopes as release/nightly/main builds, so a PR can reuse their layers; what it saves is its own
           cache-from: type=gha,version=2,scope=${{ matrix.name }}
           cache-to: type=gha,version=2,mode=max,scope=${{ matrix.name }}
 
