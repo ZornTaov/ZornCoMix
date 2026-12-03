@@ -2,8 +2,8 @@
 # needs no browser, and what drives one - and the reader's two, its server's and its page's. Nothing here
 # reaches a real site or a real library; the suites serve made-up comics on local ports.
 #
-# pull_request rather than pr-images' pull_request_target: a test needs nothing but to read the code, so a
-# fork's PR runs here with read-only permissions and no secrets, which is safe whatever it changes.
+# A test needs nothing but to read the code, so a fork's PR runs here with read-only permissions and no
+# secrets, which is safe whatever it changes.
 # No path filter: a check that skips docs-only PRs could never be required before merging.
 name: tests
 
