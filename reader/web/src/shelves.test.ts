@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ComicSummary } from "./api";
-import { compareComics, editableTogether, grewBy, openingPage, randomPick, readShare, reading,recentlyUpdated, shelf, upTo } from "./shelves";
+import { compareComics, editableTogether, grewBy, openingPage, pathOf, randomPick, readShare, reading,recentlyUpdated, shelf, upTo } from "./shelves";
 
 const comic = (over: Partial<ComicSummary>): ComicSummary => ({
   id: over.name ?? over.title ?? "x", name: over.title ?? "x", title: "MyComic", series: null, number: null,
@@ -193,6 +193,20 @@ describe("series and authors", () => {
     const top = shelf(library, "author", "");
     expect(top.groups.map((group) => group.label)).toEqual(["Someone"]);
     expect(titles(top.comics)).toEqual(["Nobody's", "Standalone"]);
+  });
+});
+
+describe("where a comic is found", () => {
+  it("is a shelf it is on, however the library is laid out", () => {
+    const list = [
+      comic({ title: "Part", place: "CBZs/MyComic", series: "MyComic", author: "SomeAuthor" }),
+      comic({ title: "Lone", place: "" }),
+    ];
+    for (const browse of ["folder", "series", "author", "all"] as const) {
+      for (const each of list) expect(shelf(list, browse, pathOf(each, browse)).comics).toContain(each);
+    }
+    expect(pathOf(list[0], "folder")).toBe("CBZs/MyComic");
+    expect(pathOf(list[0], "series")).toBe("MyComic");
   });
 });
 

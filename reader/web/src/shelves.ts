@@ -221,6 +221,13 @@ export function randomPick(comics: ComicSummary[], browse: Browse, path: string,
   return { id: comic.id, at: openingPage(comic) };
 }
 
+// where a comic is found, however the library is laid out: the path its folder, series or author opens at
+export function pathOf(comic: Pick<ComicSummary, "place" | "series" | "author">, browse: Browse): string {
+  if (browse === "folder") return comic.place;
+  if (browse === "series") return comic.series ?? "";
+  return browse === "author" ? comic.author ?? UNKNOWN : "";
+}
+
 // what a path is called, for the heading
 export function pathLabel(browse: Browse, path: string): string {
   if (!path) return "Comics";
