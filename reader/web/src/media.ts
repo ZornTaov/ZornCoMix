@@ -1,5 +1,5 @@
 // a page that is not a picture, shown as what it is: a video plays where the page is, a note naming a
-// YouTube video embeds it, and flash runs in Ruffle. anything else keeps the stand-in picture, with a button
+// YouTube or Vimeo video embeds it, and flash runs in Ruffle. anything else keeps the stand-in picture, with a button
 // to open the link.
 import type { StandIn } from "./api";
 
@@ -10,6 +10,22 @@ import type { StandIn } from "./api";
 export function youtubeEmbed(address: string): string | null {
   const found = address.match(/(?:youtube(?:-nocookie)?\.com\/(?:embed\/|shorts\/|v\/|watch\?(?:[^#]*&)?v=)|youtu\.be\/)([\w-]{11})/);
   return found ? `https://www.youtube.com/embed/${found[1]}` : null;
+}
+
+// the Vimeo video an address names, as the address of its player. an unlisted video's address carries a
+// second part - vimeo.com/ID/HASH, or the player's ?h=HASH - without which the player says the video does
+// not exist, so it is kept. a video met inside a channel, group or showcase is the same video by its number
+export function vimeoEmbed(address: string): string | null {
+  const page = address.match(/^https?:\/\/(?:www\.)?vimeo\.com\/(?:channels\/[\w-]+\/|groups\/[\w-]+\/videos\/|(?:showcase|album)\/\d+\/video\/)?(\d+)(?:\/([\da-f]+))?(?:[/?#]|$)/);
+  const player = page ? null : address.match(/^https?:\/\/player\.vimeo\.com\/video\/(\d+)(?:\?(?:[^#]*&)?h=([\da-f]+))?/);
+  const found = page ?? player;
+  if (!found) return null;
+  return `https://player.vimeo.com/video/${found[1]}` + (found[2] ? `?h=${found[2]}` : "");
+}
+
+// the player for a note's address, from whichever video site it names
+export function videoEmbed(address: string): string | null {
+  return youtubeEmbed(address) ?? vimeoEmbed(address);
 }
 
 // Ruffle, the flash player written for browsers (MIT/Apache), served from beside the page so it works with
@@ -67,7 +83,7 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
     return { element: video, start: nothing };
   }
   if (found.kind === "link" && found.address) {
-    const embed = youtubeEmbed(found.address);
+    const embed = videoEmbed(found.address);
     if (!embed) return null;
     const frame = document.createElement("iframe");
     frame.className = "embed embed-wide";

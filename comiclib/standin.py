@@ -51,9 +51,11 @@ def watch_address(address):
     found = re.match(r"https?://(?:www\.)?youtube(?:-nocookie)?\.com/embed/([\w-]{6,})", address or "")
     if found:
         return "https://www.youtube.com/watch?v=" + found.group(1)
-    found = re.match(r"https?://player\.vimeo\.com/video/(\d+)", address or "")
+    found = re.match(r"https?://player\.vimeo\.com/video/(\d+)(?:\?(?:[^#]*&)?h=([\da-f]+))?", address or "")
     if found:
-        return "https://vimeo.com/" + found.group(1)
+        #an unlisted video's player carries ?h=HASH, and its own page is vimeo.com/ID/HASH: without the hash
+        #vimeo says the video does not exist
+        return "https://vimeo.com/" + found.group(1) + ("/" + found.group(2) if found.group(2) else "")
     return address
 
 
