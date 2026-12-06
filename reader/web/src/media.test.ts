@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { videoEmbed, vimeoEmbed, youtubeEmbed } from "./media";
+import { describe, expect, it, vi } from "vitest";
+import { latch, videoEmbed, vimeoEmbed, youtubeEmbed } from "./media";
 
 describe("youtube", () => {
   it("embeds a video however the note links it", () => {
@@ -55,5 +55,27 @@ describe("vimeo", () => {
     expect(videoEmbed("https://youtu.be/xJytGuN4mDg")).toBe("https://www.youtube.com/embed/xJytGuN4mDg");
     expect(videoEmbed("https://vimeo.com/123456789")).toBe("https://player.vimeo.com/video/123456789");
     expect(videoEmbed("https://example.com/")).toBeNull();
+  });
+});
+
+describe("a page that will not play", () => {
+  it("is told once it has started, if it failed before", () => {
+    // a video that cannot be read says so as its src is set, before it is on the page
+    const outcome = latch();
+    const failed = vi.fn();
+    outcome.fail();
+    expect(failed).not.toHaveBeenCalled();
+    outcome.start(failed);
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it("is told when it fails after it has started, and only once", () => {
+    const outcome = latch();
+    const failed = vi.fn();
+    outcome.start(failed);
+    expect(failed).not.toHaveBeenCalled();
+    outcome.fail();
+    outcome.fail();
+    expect(failed).toHaveBeenCalledTimes(1);
   });
 });
