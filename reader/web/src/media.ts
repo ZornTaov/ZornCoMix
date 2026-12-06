@@ -65,8 +65,9 @@ interface Shape {
 
 export interface Embed {
   element: HTMLElement;
-  // run once the element is on the page: Ruffle will not load into an element that is not
-  start(): void;
+  // run once the element is on the page: Ruffle will not load into an element that is not. failed is told
+  // when the real thing turns out not to play after all, so the page can go back to its stand-in
+  start(failed: () => void): void;
 }
 
 const nothing = () => undefined;
@@ -107,8 +108,10 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
         const shape = handle.ruffle?.().metadata ?? handle.metadata;
         if (shape?.width && shape?.height) holder.style.setProperty("--aspect", String(shape.width / shape.height));
       });
-      // a load that fails leaves Ruffle's own message in its place
-      return { element: holder, start: () => { player.load({ url: found.url }).catch(() => undefined); } };
+      // a load that fails goes back to the stand-in picture rather than leaving Ruffle's "something went wrong"
+      // in its place: Ruffle's build for engines without the newer WebAssembly extensions - 32-bit ARM WebKit
+      // gets it - starts, then fails every movie it is given
+      return { element: holder, start: (failed) => { player.load({ url: found.url }).catch(failed); } };
     } catch {
       return null;
     }

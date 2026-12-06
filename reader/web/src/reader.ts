@@ -189,7 +189,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
           images.delete(n);
         },
         play(n, _holder, stillWanted) {
-          embedPage(n, stillWanted).then((left) => { if (left && stillWanted()) offer(left); });
+          embedPage(n, (left) => { if (stillWanted()) offer(left); }, stillWanted);
         },
         reading(n) {
           if (n === page()) return;
@@ -353,35 +353,41 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     return asked.get(n)!;
   }
 
-  // the real thing in place of page n's picture; what could not be shown that way is handed back. asking
-  // takes a moment, so by the time the answer comes the page may have been scrolled away: it is only put
-  // in if still wanted
-  async function embedPage(n: number, wanted: () => boolean = () => true): Promise<StandIn | null> {
+  // pages whose real thing was put in and then would not play: they keep their stand-in from then on, rather
+  // than trying - and failing - again each time they come round
+  const gaveUp = new Set<number>();
+
+  // the real thing in place of page n's picture; what could not be shown that way is handed to left, now or
+  // later - flash can fail only once it is on the page. asking takes a moment, so by the time the answer
+  // comes the page may have been scrolled away: it is only put in if still wanted
+  async function embedPage(n: number, left: (found: StandIn) => void, wanted: () => boolean = () => true) {
     const found = await standInOf(n);
-    if (!found?.kind) return null;
+    if (!found?.kind) return;
+    if (gaveUp.has(n)) return left(found);
     const picture = images.get(n);
     // already showing the real thing, put there by whichever asked first
-    if (!picture?.isConnected) return null;
+    if (!picture?.isConnected) return;
     const embed = await embedFor(found);
-    if (embed && picture?.isConnected && wanted()) {
-      const info = comic.pages[n];
-      if (info.w && info.h) embed.element.style.setProperty("--aspect", String(info.w / info.h));
-      picture.replaceWith(embed.element);
-      embed.start();
-      return null;
-    }
-    return embed ? null : found;
+    if (!embed) return left(found);
+    if (!picture.isConnected || !wanted()) return;
+    const info = comic.pages[n];
+    if (info.w && info.h) embed.element.style.setProperty("--aspect", String(info.w / info.h));
+    picture.replaceWith(embed.element);
+    embed.start(() => {
+      gaveUp.add(n);
+      if (embed.element.isConnected) embed.element.replaceWith(picture);
+      left(found);
+    });
   }
 
   async function showStandIn(pages: number[]) {
     standinButton.hidden = true;
     for (const n of pages.filter((at) => comic.pages[at].standin)) {
-      const left = await embedPage(n);
-      if (left && shown[view]?.includes(n)) offer(left);
+      await embedPage(n, (left) => { if (shown[view]?.includes(n)) offer(left); });
     }
   }
 
-  // a link to somewhere that cannot be embedded, or flash where Ruffle could not be loaded: a button opens it
+  // a link to somewhere that cannot be embedded, or flash Ruffle could not load or play: a button opens it
   function offer(left: StandIn) {
     standinButton.hidden = false;
     standinButton.textContent = left.kind === "link" ? "Open link" : left.kind === "video" ? "Play video" : "Open flash file";
