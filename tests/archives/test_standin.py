@@ -50,7 +50,9 @@ def test_a_note_the_scraper_writes_reads_back_whole(folder):
     from comiclib.standin import note_body, note_fields, watch_address
     page, video = "https://example.com/comic/ghost-1/", "https://www.youtube.com/watch?v=_Abc-123xyz"
     assert watch_address("https://www.youtube.com/embed/_Abc-123xyz?feature=oembed") == video
-    assert watch_address("https://player.vimeo.com/video/123456?h=ab") == "https://vimeo.com/123456"
+    assert watch_address("https://player.vimeo.com/video/123456") == "https://vimeo.com/123456"
+    assert watch_address("https://player.vimeo.com/video/123456?badge=0&h=ab12") == "https://vimeo.com/123456/ab12", \
+        "an unlisted video keeps its hash, or vimeo says it does not exist"
     assert watch_address(page) == page, "anything else is left as it is"
     written = note_body(page, video, "Ghost  Story\n001").decode()
     assert written.startswith("[InternetShortcut]\r\nURL=" + video + "\r\n"), "a desktop opens the video"

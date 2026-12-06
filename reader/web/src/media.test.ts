@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { youtubeEmbed } from "./media";
+import { videoEmbed, vimeoEmbed, youtubeEmbed } from "./media";
 
 describe("youtube", () => {
   it("embeds a video however the note links it", () => {
@@ -18,5 +18,42 @@ describe("youtube", () => {
   it("leaves any other link alone", () => {
     expect(youtubeEmbed("https://example.com/watch?v=xJytGuN4mDg")).toBeNull();
     expect(youtubeEmbed("https://www.youtube.com/channel/somebody")).toBeNull();
+  });
+});
+
+describe("vimeo", () => {
+  it("embeds a video however the note links it", () => {
+    for (const address of [
+      "https://vimeo.com/123456789",
+      "https://www.vimeo.com/123456789?share=copy",
+      "https://player.vimeo.com/video/123456789",
+      "https://vimeo.com/channels/staffpicks/123456789",
+      "https://vimeo.com/groups/animation/videos/123456789",
+      "https://vimeo.com/showcase/7654321/video/123456789",
+    ]) {
+      expect(vimeoEmbed(address)).toBe("https://player.vimeo.com/video/123456789");
+    }
+  });
+
+  it("keeps an unlisted video's hash, which the player needs", () => {
+    for (const address of [
+      "https://vimeo.com/123456789/abcdef0123",
+      "https://player.vimeo.com/video/123456789?h=abcdef0123&badge=0",
+      "https://player.vimeo.com/video/123456789?badge=0&h=abcdef0123",
+    ]) {
+      expect(vimeoEmbed(address)).toBe("https://player.vimeo.com/video/123456789?h=abcdef0123");
+    }
+  });
+
+  it("leaves any other link alone", () => {
+    expect(vimeoEmbed("https://example.com/123456789")).toBeNull();
+    expect(vimeoEmbed("https://vimeo.com/somebody")).toBeNull();
+    expect(vimeoEmbed("https://vimeo.com/123456789extra")).toBeNull();
+  });
+
+  it("is one of the sites a note's video can come from", () => {
+    expect(videoEmbed("https://youtu.be/xJytGuN4mDg")).toBe("https://www.youtube.com/embed/xJytGuN4mDg");
+    expect(videoEmbed("https://vimeo.com/123456789")).toBe("https://player.vimeo.com/video/123456789");
+    expect(videoEmbed("https://example.com/")).toBeNull();
   });
 });
