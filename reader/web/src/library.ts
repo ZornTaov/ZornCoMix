@@ -6,7 +6,8 @@ import { openCoverDialog, type CoverTarget } from "./coverdialog";
 import { el, esc, fitClass, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { cleanLibrary, type LibrarySettings, libraryDefaults, openLibrarySettings } from "./librarysettings";
-import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, nextIssues, openingPage, pathLabel, randomPick, readShare, reading, recentlyUpdated, shelf, upTo } from "./shelves";
+import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, moveTo, nextIssues, openingPage, pathLabel,
+  randomPick, readShare, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 // each name encoded alone and joined with real slashes, so a folder's address reads as its path. the whole
 // rest of the address is decoded as one, so this comes back the same - a series named with a slash in it
@@ -34,6 +35,11 @@ function remember(browse: Browse) {
 let cached: ComicSummary[] | null = null;
 let cachedCovers: GroupCovers = {};
 let cachedSettings: LibrarySettings = libraryDefaults;
+
+// the card each place was left through by key - a comic opened, a folder gone into, or a folder gone up out
+// of - by its address, so coming back there shows that card chosen again and the keys carry on from it.
+// left by tap or click, nothing is kept: a highlight nobody asked for would only be in the way
+const leftThrough = new Map<string, string>();
 
 export async function openLibrary(root: HTMLElement, browse: Browse, path: string,
                                   open: (id: string, at: number | null, trial?: boolean) => void): Promise<() => void> {
@@ -160,7 +166,75 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     nav.innerHTML = parts.join('<span class="sep">›</span>');
   }
 
+  // the card chosen by key is the one with the focus, so enter opens it as a tap would, and the browser shows
+  // it ringed only when it was reached by key. on the ⋯ of a card counts as on the card
+  const cards = () => [...main.querySelectorAll<HTMLAnchorElement>("a.card")];
+  const chosen = () => (document.activeElement as HTMLElement | null)?.closest<HTMLAnchorElement>("a.card") ?? null;
+  const address = browseHash(browse, path);
+
+  // chosen, and brought into view below the bar that stays at the top, which a card scrolled up to the top
+  // of the window would be under
+  function choose(card: HTMLAnchorElement) {
+    card.focus({ preventScroll: true });
+    const box = card.getBoundingClientRect();
+    const top = page.querySelector(".library-bar")!.getBoundingClientRect().bottom + 8;
+    if (box.top < top) window.scrollBy(0, box.top - top);
+    else if (box.bottom > window.innerHeight - 8) window.scrollBy(0, box.bottom - window.innerHeight + 8);
+  }
+
+  // the card chosen last, however the choice was let go - a click elsewhere on the page, esc, the window
+  // left - so the first arrow after shows it chosen again, as the first key always only shows where you are,
+  // rather than starting over from the top. kept as the card itself, and by its address for when the shelves
+  // have been drawn again since
+  let last: { card: HTMLAnchorElement; href: string | null } | null = null;
+  main.addEventListener("focusin", (event) => {
+    const card = (event.target as HTMLElement).closest<HTMLAnchorElement>("a.card");
+    if (card) last = { card, href: card.getAttribute("href") };
+  });
+  function lastChosen(list: HTMLAnchorElement[]): HTMLAnchorElement | undefined {
+    if (!last) return undefined;
+    return last.card.isConnected ? last.card : list.find((each) => each.getAttribute("href") === last!.href);
+  }
+
+  // the browser would give the focus back on coming back to the window, and ring the card, since a key was
+  // the last thing pressed - then a click to come back takes the ring away again a frame later, a flash. so
+  // the focus is let go on leaving, and the first arrow back chooses the card again
+  const leaving = (event: FocusEvent) => {
+    if (event.target === window && chosen()) (document.activeElement as HTMLElement).blur();
+  };
+
+  function spots(list: HTMLAnchorElement[]): Spot[] {
+    const shelves = [...main.querySelectorAll("section")];
+    return list.map((card) => {
+      const box = card.getBoundingClientRect();
+      return { x: box.left, y: box.top, w: box.width, h: box.height, shelf: shelves.indexOf(card.closest("section")!) };
+    });
+  }
+
+  // the library is drawn again whole - the fresh answer after the one kept, a comic marked read - and the
+  // card chosen stays chosen through it: the same one on the same shelf, since a comic can be on two. coming
+  // back to a place left by key, the card it was left through
   function draw() {
+    const was = chosen();
+    const keep = was ? { href: was.getAttribute("href"), shelf: [...main.querySelectorAll("section")].indexOf(was.closest("section")!) } : null;
+    fill();
+    const list = cards();
+    if (keep) {
+      const shelves = [...main.querySelectorAll("section")];
+      const same = list.filter((card) => card.getAttribute("href") === keep.href);
+      const back = same.find((card) => shelves.indexOf(card.closest("section")!) === keep.shelf) ?? same[0];
+      back?.focus({ preventScroll: true });
+      return;
+    }
+    const left = leftThrough.get(address);
+    const back = left === undefined ? undefined : list.find((card) => card.getAttribute("href") === left);
+    if (back) {
+      leftThrough.delete(address);
+      choose(back);
+    }
+  }
+
+  function fill() {
     crumbs();
     next = nextIssues(comics);
     const query = search.value.trim();
@@ -196,9 +270,13 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   // saving its place as it is read. a choice that marks anything draws the library again from the server
   type Choice = [label: string, act: () => Promise<unknown> | void, marks: boolean];
   let popup: HTMLElement | null = null;
+  // the card a menu opened by key belongs to, chosen again when it closes, so the keys carry on from there
+  let menuCard: HTMLAnchorElement | null = null;
   function closeMenu() {
     popup?.remove();
     popup = null;
+    menuCard?.focus({ preventScroll: true });
+    menuCard = null;
   }
 
   function comicChoices(comic: ComicSummary): Choice[] {
@@ -246,9 +324,10 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     return choices;
   }
 
-  function openMenu(button: HTMLElement, choices: Choice[]) {
+  function openMenu(button: HTMLElement, choices: Choice[], byKey: boolean) {
     closeMenu();
     popup = el("div", "card-pop");
+    popup.setAttribute("role", "menu");
     for (const [label, act, marks] of choices) {
       const choice = el("button");
       choice.textContent = label;
@@ -272,30 +351,114 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     popup.style.left = `${Math.min(box.left + window.scrollX, window.innerWidth - 200)}px`;
     popup.style.top = `${box.bottom + window.scrollY + 4}px`;
     document.body.append(popup);
+    if (byKey) {
+      menuCard = button.closest<HTMLAnchorElement>("a.card");
+      popup.querySelector("button")?.focus();
+    }
   }
 
-  const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") closeMenu();
-    else if (helpKey(event) && !dialogOpen()) {
+  // the ⋯ of a card, opened by a tap on it or by key
+  function menuOf(more: HTMLElement, byKey: boolean) {
+    const comic = more.dataset.menu ? comics.find((each) => each.id === more.dataset.menu) : undefined;
+    const group = more.dataset.group !== undefined
+      ? shelf(comics, browse, path).groups.find((each) => each.key === more.dataset.group) : undefined;
+    if (comic) openMenu(more, comicChoices(comic), byKey);
+    else if (group) openMenu(more, groupChoices(group), byKey);
+  }
+
+  // a menu open takes the arrows for its own choices, and esc closes it
+  function menuKeys(event: KeyboardEvent, menu: HTMLElement) {
+    const choices = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+    const at = choices.indexOf(document.activeElement as HTMLButtonElement);
+    const to = event.key === "ArrowDown" ? (at + 1) % choices.length
+      : event.key === "ArrowUp" ? (at <= 0 ? choices.length : at) - 1
+      : event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : null;
+    if (to !== null) {
+      event.preventDefault();
+      choices[to].focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+    }
+  }
+
+  const keys = (event: KeyboardEvent) => {
+    if (dialogOpen() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (popup) {
+      menuKeys(event, popup);
+      return;
+    }
+    const typing = (event.target as HTMLElement).closest?.("input, select, textarea");
+    if (typing) {
+      // from the search box, esc puts the shelves back as they were, and down goes to what was found
+      if (typing !== search) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (search.value) {
+          search.value = "";
+          draw();
+        }
+        search.blur();
+      } else if (event.key === "ArrowDown" && cards().length) {
+        event.preventDefault();
+        choose(cards()[0]);
+      }
+      return;
+    }
+    if (helpKey(event)) {
       event.preventDefault();
       openHelp("library");
+      return;
+    }
+    const card = chosen();
+    if (event.key === "/") {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    } else if (event.key === "Escape") {
+      card?.blur();
+    } else if (event.key === "Backspace") {
+      const up = upFrom(browse, path);
+      if (up === null) return;
+      event.preventDefault();
+      // the folder gone up out of is its tile up there, chosen when it is drawn
+      leftThrough.set(browseHash(browse, up), address);
+      location.hash = browseHash(browse, up);
+    } else if (event.key === "m" || event.key === "ContextMenu") {
+      const more = card?.querySelector<HTMLElement>(".card-menu");
+      if (!more) return;
+      event.preventDefault();
+      menuOf(more, true);
+    } else {
+      const move = shelfMove(event.key, event.shiftKey);
+      const list = cards();
+      if (!move || !list.length) return;
+      event.preventDefault();
+      const left = card || move === "first" || move === "last" ? undefined : lastChosen(list);
+      if (left) {
+        choose(left);
+        return;
+      }
+      const to = moveTo(spots(list), card ? list.indexOf(card) : null, move);
+      if (to !== null) choose(list[to]);
     }
   };
   document.addEventListener("click", closeMenu);
-  window.addEventListener("keydown", escape);
+  window.addEventListener("keydown", keys);
+  window.addEventListener("blur", leaving);
 
   main.addEventListener("click", (event) => {
     const more = (event.target as HTMLElement).closest<HTMLElement>(".card-menu");
     if (more) {
       event.preventDefault();
       event.stopPropagation();
-      const comic = more.dataset.menu ? comics.find((each) => each.id === more.dataset.menu) : undefined;
-      const group = more.dataset.group !== undefined
-        ? shelf(comics, browse, path).groups.find((each) => each.key === more.dataset.group) : undefined;
-      if (comic) openMenu(more, comicChoices(comic));
-      else if (group) openMenu(more, groupChoices(group));
+      // enter on a ⋯ reached by tab is a click with no pointer behind it
+      menuOf(more, event.detail === 0);
       return;
     }
+    // a card opened by enter rather than a pointer: kept as the way back in to this place
+    const any = (event.target as HTMLElement).closest<HTMLAnchorElement>("a.card");
+    if (any && event.detail === 0) leftThrough.set(address, any.getAttribute("href")!);
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a.card[data-id]");
     if (!link) return;
     event.preventDefault();
@@ -335,7 +498,8 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     closeMenu();
     window.clearTimeout(toastTimer);
     document.removeEventListener("click", closeMenu);
-    window.removeEventListener("keydown", escape);
+    window.removeEventListener("keydown", keys);
+    window.removeEventListener("blur", leaving);
   };
 
   // the last answer is drawn at once, so going into a folder is instant, and replaced when the fresh one comes

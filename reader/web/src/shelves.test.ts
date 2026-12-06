@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ComicSummary } from "./api";
-import { compareComics, editableTogether, grewBy, openingPage, pathOf, randomPick, readShare, reading,recentlyUpdated, shelf, upTo } from "./shelves";
+import { compareComics, editableTogether, grewBy, moveTo, openingPage, pathOf, randomPick, readShare, reading,
+  recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 const comic = (over: Partial<ComicSummary>): ComicSummary => ({
   id: over.name ?? over.title ?? "x", name: over.title ?? "x", title: "MyComic", series: null, number: null,
@@ -286,5 +287,66 @@ describe("which tiles offer the ComicInfo of everything in them", () => {
     const parts = [comic({ title: "One", series: "MyComic" }), comic({ title: "Two", series: "MyComic" })];
     expect(editableTogether("series", shelf(parts, "series", "").groups[0])).toBe(true);
     expect(editableTogether("author", { key: "SomeAuthor", label: "SomeAuthor", comics: parts })).toBe(false);
+  });
+});
+
+describe("moving about by key", () => {
+  // two shelves four to a row: five cards on the first, so its second row has one, and three on the next
+  const at = (shelf: number, row: number, col: number, top = 0): Spot => ({ x: col * 112, y: top + row * 216, w: 100, h: 200, shelf });
+  const spots = [at(0, 0, 0), at(0, 0, 1), at(0, 0, 2), at(0, 0, 3), at(0, 1, 0), at(1, 0, 0, 480), at(1, 0, 1, 480), at(1, 0, 2, 480)];
+
+  it("starts on the first card whatever is pressed, or the last for end", () => {
+    for (const move of ["down", "up", "right", "left", "nextShelf", "first"] as const) expect(moveTo(spots, null, move)).toBe(0);
+    expect(moveTo(spots, null, "last")).toBe(7);
+    expect(moveTo([], null, "down")).toBeNull();
+  });
+
+  it("goes left and right in the page's order, round the end of a row, and stops at the ends", () => {
+    expect(moveTo(spots, 3, "right")).toBe(4);
+    expect(moveTo(spots, 4, "left")).toBe(3);
+    expect(moveTo(spots, 0, "left")).toBe(0);
+    expect(moveTo(spots, 7, "right")).toBe(7);
+  });
+
+  it("goes up and down to the card nearest over or under, from one shelf to the next", () => {
+    expect(moveTo(spots, 2, "down")).toBe(4);
+    expect(moveTo(spots, 4, "down")).toBe(5);
+    expect(moveTo(spots, 6, "up")).toBe(4);
+    expect(moveTo(spots, 4, "up")).toBe(0);
+    expect(moveTo(spots, 1, "up")).toBe(1);
+    expect(moveTo(spots, 7, "down")).toBe(7);
+  });
+
+  it("takes a row by its tops, though one card's title runs to two lines", () => {
+    const ragged = [{ ...at(0, 0, 0), h: 230 }, at(0, 0, 1), { ...at(0, 1, 0), y: 246 }, { ...at(0, 1, 1), y: 246 }];
+    expect(moveTo(ragged, 1, "down")).toBe(3);
+    expect(moveTo(ragged, 3, "up")).toBe(1);
+  });
+
+  it("goes by shelf: to the start of this one, from there the one before, and on to the next", () => {
+    expect(moveTo(spots, 6, "shelfStart")).toBe(5);
+    expect(moveTo(spots, 5, "shelfStart")).toBe(0);
+    expect(moveTo(spots, 0, "shelfStart")).toBe(0);
+    expect(moveTo(spots, 2, "nextShelf")).toBe(5);
+    expect(moveTo(spots, 6, "nextShelf")).toBe(6);
+    expect(moveTo(spots, 6, "first")).toBe(0);
+    expect(moveTo(spots, 1, "last")).toBe(7);
+  });
+
+  it("reads the keys, shift with an arrow going by shelf", () => {
+    expect(shelfMove("ArrowDown", false)).toBe("down");
+    expect(shelfMove("ArrowDown", true)).toBe("nextShelf");
+    expect(shelfMove("ArrowUp", true)).toBe("shelfStart");
+    expect(shelfMove("PageDown", false)).toBe("nextShelf");
+    expect(shelfMove("Home", false)).toBe("first");
+    expect(shelfMove("x", false)).toBeNull();
+  });
+
+  it("goes up a folder at a time, from a series or author to the top, and nowhere from the top", () => {
+    expect(upFrom("folder", "CBZs/SomeAuthor/TheirComic")).toBe("CBZs/SomeAuthor");
+    expect(upFrom("folder", "CBZs")).toBe("");
+    expect(upFrom("series", "Either/Or")).toBe("");
+    expect(upFrom("author", "SomeAuthor")).toBe("");
+    expect(upFrom("folder", "")).toBeNull();
   });
 });

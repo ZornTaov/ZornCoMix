@@ -240,3 +240,71 @@ export function matches(comic: ComicSummary, query: string): boolean {
   const text = [comic.title, comic.name, comic.series, comic.author, comic.place].join(" ").toLowerCase();
   return words.every((word) => text.includes(word));
 }
+
+// where the shelves go up to: a folder's parent folder, and from a series or an author the top - a series
+// named with a slash in it is still one series, never a folder inside another. null at the top already
+export function upFrom(browse: Browse, path: string): string | null {
+  if (!path) return null;
+  return browse === "folder" ? path.split("/").slice(0, -1).join("/") : "";
+}
+
+// moving about the shelves by key: the arrows by what is on screen, so down is the card under this one
+// whichever shelf it is on; page up and down, or shift with an arrow, by shelf - as [ goes in a comic, to
+// the start of this shelf, and from there the shelf before
+export type ShelfMove = "left" | "right" | "up" | "down" | "shelfStart" | "nextShelf" | "first" | "last";
+export function shelfMove(key: string, shift: boolean): ShelfMove | null {
+  switch (key) {
+    case "ArrowLeft": return "left";
+    case "ArrowRight": return "right";
+    case "ArrowUp": return shift ? "shelfStart" : "up";
+    case "ArrowDown": return shift ? "nextShelf" : "down";
+    case "PageUp": return "shelfStart";
+    case "PageDown": return "nextShelf";
+    case "Home": return "first";
+    case "End": return "last";
+    default: return null;
+  }
+}
+
+// a card where it is drawn, in the order the page has them, and which shelf it is on
+export interface Spot { x: number; y: number; w: number; h: number; shelf: number }
+
+// the card a move lands on, or the one it is on when there is nowhere further. with none chosen yet, any
+// move starts at the first card - the last for end - so the first key pressed only shows where you are.
+// left and right go by the page's order, on round the end of a row to the next; up and down to the nearest
+// row above or below - its top the nearest, since covers in a row line up at the top though their titles
+// differ - and in it the card most nearly over or under this one
+export function moveTo(spots: Spot[], from: number | null, move: ShelfMove): number | null {
+  if (!spots.length) return null;
+  const last = spots.length - 1;
+  if (from === null || from < 0 || from > last) return move === "last" ? last : 0;
+  const here = spots[from];
+  switch (move) {
+    case "first": return 0;
+    case "last": return last;
+    case "left": return Math.max(from - 1, 0);
+    case "right": return Math.min(from + 1, last);
+    case "shelfStart": {
+      const start = spots.findIndex((spot) => spot.shelf === here.shelf);
+      if (start !== from) return start;
+      if (start === 0) return from;
+      return spots.findIndex((spot) => spot.shelf === spots[start - 1].shelf);
+    }
+    case "nextShelf": {
+      const after = spots.findIndex((spot, at) => at > from && spot.shelf !== here.shelf);
+      return after < 0 ? from : after;
+    }
+    case "up": case "down": {
+      const down = move === "down";
+      // a row is the cards whose tops sit within half a card of each other
+      const beyond = spots.map((spot, at) => ({ spot, at }))
+        .filter(({ spot }) => down ? spot.y > here.y + here.h / 2 : spot.y < here.y - here.h / 2);
+      if (!beyond.length) return from;
+      const rowTop = down ? Math.min(...beyond.map(({ spot }) => spot.y)) : Math.max(...beyond.map(({ spot }) => spot.y));
+      const row = beyond.filter(({ spot }) => Math.abs(spot.y - rowTop) < here.h / 2);
+      const middle = here.x + here.w / 2;
+      const off = (spot: Spot) => Math.abs(spot.x + spot.w / 2 - middle);
+      return row.reduce((best, each) => off(each.spot) < off(best.spot) ? each : best).at;
+    }
+  }
+}
