@@ -35,7 +35,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px;
   padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { font-size: 17px; margin: 0; }
 header .meta { color: var(--muted); font-size: 13px; }
-header .theme { margin-left: auto; font-size: 13px; }
+header .head-end { margin-left: auto; align-self: center; }
 main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px;
   padding: 16px 20px 40px; max-width: 1500px; margin: 0 auto; }
 @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } }

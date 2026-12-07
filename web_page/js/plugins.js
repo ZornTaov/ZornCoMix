@@ -26,7 +26,7 @@ async function loadPlugins(wait = 2000) {
     pluginList = found.plugins || [];
     pluginSetup = found;
     (found.problems || []).forEach((problem) => console.warn("plugin: " + problem));
-    if ($("plugins").open) drawPluginsDialog();
+    if ($("settings").open) drawPluginsDialog();
   } catch (error) {
     console.warn("could not list the plugins, asking again: " + error.message);
     setTimeout(() => loadPlugins(Math.min(wait * 2, 30000)), wait);

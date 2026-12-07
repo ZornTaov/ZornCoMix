@@ -23,7 +23,10 @@ script can then use what a later one declares. The one exception is a plugin's o
 `/plugins/<name>/` and loaded on demand long after `main.js` has run, which registers itself in `pluginForms`
 as it loads. The other is `theme.js`, loaded from `<head>` rather than with the rest, which sets the
 page's `data-theme` as it loads so a chosen theme is there before the first paint; it hooks up the header's
-select on `DOMContentLoaded`. A part of the page only the built-in scraper has is marked `builtin-only`, and one only a
+select, in the Colours tab of Updater settings, on `DOMContentLoaded`. Updater settings
+(`settings.js`) is the one dialog for the whole updater, in tabs the way the editor is; `ComicScraper.json`'s
+own Save sends every setting, since the server writes only what it is sent, and so does Add comics' **keep
+these as the defaults**, which sends the rest back as they were read. A part of the page only the built-in scraper has is marked `builtin-only`, and one only a
 plugin comic has `plugin-only`; a `with-plugin` class on the add section or the editor picks which shows. `index.html` loads them in order, `main.js` last. A new
 file needs a `<script>` tag there, and a new folder needs its two lines in `.gitignore`.
 `tests/web/test_web_status.py` runs the Result column's expression out of `js/library.js` by text, so moving

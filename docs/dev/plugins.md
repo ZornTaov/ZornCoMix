@@ -10,7 +10,7 @@ the program shares `run_plugin`'s process group, so the batch's `killpg` takes i
 
 Each plugin is the user's own, in its own repository, the program itself usually a submodule in its
 `tool/`. Its `plugin.json`'s `id` names its folder - and so every comic's `settings.scraper` - and a folder
-of another name is refused rather than guessed at. The web page's Plugins dialog (and `run_plugin.py
+of another name is refused rather than guessed at. The web page's Plugins tab, in Updater settings (and `run_plugin.py
 --install`/`--update`) clones it with git, which the image carries for this. Its python packages go in
 `<plugin>/.venv`, made `--system-site-packages` so the image's selenium is still seen: the config mount
 keeps it through a new image, and a stamp written last rebuilds it when the image's python changes. The

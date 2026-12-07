@@ -239,8 +239,9 @@ def test_the_advanced_settings_take_this_browsers_name(web, comic, browser):
     value = lambda box: browser.execute_script("return document.getElementById(arguments[0]).value", box)
 
     #the library's: shut while it holds nothing, the built-in name shown as what blank means
-    browser.execute_script("document.getElementById('open-config').click()")
-    wait_until(lambda: browser.execute_script("return document.getElementById('config').open"),
+    browser.execute_script("openSettings('running')")
+    wait_until(lambda: browser.execute_script("return document.getElementById('settings').open "
+                                              "&& !document.getElementById('cfg-save').disabled"),
                why="the settings never opened")
     assert not browser.execute_script("return document.getElementById('cfg-advanced').open")
     assert browser.execute_script("return document.getElementById('c-user_agent').placeholder") == useragent.default
@@ -250,7 +251,7 @@ def test_the_advanced_settings_take_this_browsers_name(web, comic, browser):
     assert value("c-user_agent") == mine
     wait_until(lambda: "Saved" in browser.execute_script("return document.getElementById('cfg-msg').textContent"),
                why="the settings were never saved")
-    browser.execute_script("document.getElementById('config').close()")
+    browser.execute_script("document.getElementById('settings').close()")
 
     #the comic's: blank says it uses the library's, and the button fills it the same
     browser.execute_script("openEditor('{0}')".format(NAME))

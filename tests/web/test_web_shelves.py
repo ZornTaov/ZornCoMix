@@ -110,8 +110,8 @@ def test_a_plugins_comics_start_on_its_shelf(library, config, web, browser):
     meta = read_meta(library / "Uncompressed" / "Manga" / "SomeSeries")
     assert meta["settings"]["cbz_path"] == "Manga/SomeSeries/SomeSeries.cbz", meta["settings"]
     assert (library / "Manga" / "SomeSeries").is_dir() and not (library / "CBZs" / "SomeSeries").exists()
-    #the Plugins dialog has the shelf among its settings, picked
-    browser.execute_script("document.getElementById('open-plugins').click()")
+    #the Plugins tab has the shelf among its settings, picked
+    browser.execute_script("openSettings('plugins')")
     wait_until(lambda: browser.execute_script("return document.querySelector('[data-plugin-settings=\"example\"]')"))
     browser.execute_script("document.querySelector('[data-plugin-settings=\"example\"]').click()")
     assert wait_until(lambda: browser.execute_script(
@@ -124,8 +124,9 @@ def test_a_plugins_comics_start_on_its_shelf(library, config, web, browser):
 def test_shelves_are_typed_a_line_each_in_the_settings(library, config, web, browser):
     page = web()
     open_page(browser, page.base + "/")
-    browser.execute_script("document.getElementById('open-config').click()")
-    wait_until(lambda: browser.execute_script("return document.getElementById('config').open"))
+    browser.execute_script("openSettings('library')")
+    wait_until(lambda: browser.execute_script("return document.getElementById('settings').open "
+                                              "&& !document.getElementById('cfg-save').disabled"))
     browser.execute_script("document.getElementById('c-shelves').value = '  Manga \\n\\nComic = Shelves/Comic\\n';"
                            "document.getElementById('cfg-save').click()")
     wait_until(lambda: "Saved" in browser.execute_script("return document.getElementById('cfg-msg').textContent"))

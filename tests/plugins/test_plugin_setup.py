@@ -132,7 +132,7 @@ def test_an_open_settings_form_survives_the_list_being_read_again(library, confi
       window.fetch = (url, init) => String(url).endsWith('/api/plugins') && !window.release
         ? new Promise((resolve) => { window.release = () => real(url, init).then(resolve); })
         : real(url, init);
-      document.getElementById('open-plugins').click();""")
+      openSettings('plugins');""")
     wait_until(lambda: browser.execute_script("return !!window.release"), why="the dialog never read the list")
     browser.execute_script("document.querySelector('[data-plugin-settings=\"example\"]').click()")
     token = wait_until(lambda: browser.execute_script(
@@ -156,7 +156,7 @@ def test_the_plugins_dialog_edits_them_showing_a_secret_only_when_asked(library,
     pluginsetup.save(plugins.load("example"), {"token": "old"})
     page = web()
     open_page(browser, page.base + "/")
-    browser.execute_script("document.getElementById('open-plugins').click()")
+    browser.execute_script("openSettings('plugins')")
     wait_until(lambda: browser.execute_script("return !!document.querySelector('[data-plugin-settings=\"example\"]')"))
     browser.execute_script("document.querySelector('[data-plugin-settings=\"example\"]').click()")
     token = wait_until(lambda: browser.execute_script(
