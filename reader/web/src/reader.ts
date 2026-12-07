@@ -385,11 +385,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
 
   // a link to somewhere that cannot be embedded, or flash Ruffle could not load or play: buttons on the page
   // open it. they sit on the stand-in itself, not over the screen: in a strip, one button floating there was
-  // read as belonging to the page at the top while it opened one further down.
-  // in the standalone app, flash gets a second button opening the flash alone in a new tab: the failure there is
-  // the webview's own, whose Ruffle cannot run, and the system browser it opens in plays it - while the bare
-  // file only downloads there, into a tab the Ruffle extension will not touch. the file stays on offer for a
-  // browser's Ruffle extension or a flash player of its own
+  // read as belonging to the page at the top while it opened one further down
   function offer(left: StandIn, n: number) {
     const picture = images.get(n);
     const at = picture?.parentElement;
@@ -412,18 +408,16 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       made.onclick = (event) => { event.stopPropagation(); open(); };
       row.append(made);
     };
+    // flash in the standalone app, which pywebview marks with window.pywebview, opens the flash alone (flash.ts) in
+    // the system browser: the bare file there is only downloaded. in a browser that page would fail the same way
+    // this one did, while the file itself goes to a Ruffle extension
+    const alone = left.kind === "flash" && "pywebview" in window;
     button(left.kind === "link" ? "Open link" : left.kind === "video" ? "Play video" : "Open flash file", () => {
       if (left.kind === "video" && left.url) playVideo(left.url);
       else if (left.kind === "link" && left.address) window.open(left.address, "_blank", "noopener");
+      else if (alone) window.open(`${location.origin}${location.pathname}#/flash/${comic.id}/${n + 1}`, "_blank", "noopener");
       else if (left.url) window.open(left.url, "_blank", "noopener");
     });
-    // only in the standalone app, which pywebview marks with window.pywebview: in a browser it would open the
-    // same page in the same browser, failing the same way, while the file itself goes to a Ruffle extension
-    if (left.kind === "flash" && "pywebview" in window) {
-      button("Open in browser", () => {
-        window.open(`${location.origin}${location.pathname}#/flash/${comic.id}/${n + 1}`, "_blank", "noopener");
-      });
-    }
     host.append(row);
   }
 

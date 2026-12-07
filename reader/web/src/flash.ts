@@ -1,5 +1,5 @@
 // #/flash/<comic>/<page>: one page's flash file alone, filling the window. it is what the standalone app's
-// "Open in browser" opens: the app's webview cannot run Ruffle, the system browser behind it can, and a bare
+// "Open flash file" opens: the app's webview cannot run Ruffle, the system browser behind it can, and a bare
 // .swf there is only downloaded - Firefox's Ruffle extension never takes over a flash file opened directly.
 // the reader's own Ruffle plays it here, so no extension is needed at all
 import { api } from "./api";
