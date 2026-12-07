@@ -1,5 +1,5 @@
 //the header's Updater settings, in tabs - the library's folders, how runs go, the plugins (pluginsetup.js) and
-//this browser's colours (theme.js) - and the Add comics options the page starts with, which it supplies
+//this browser's theme (theme.js) - and the Add comics options the page starts with, which it supplies
 
 let config = null;
 let settingsTab = "library";

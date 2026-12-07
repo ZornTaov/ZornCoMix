@@ -43,10 +43,10 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
         <label><input type="checkbox" name="clearRead"> Reading a comic's new pages takes it off <i>Recently updated</i></label>
       </div>
       <div class="dialog-row">
-        <label>Colours <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
+        <label>Theme <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
       </div>
-      <p class="muted">The colours are kept on this device only.</p>
+      <p class="muted">The theme is kept on this device only.</p>
       <p class="form-message" role="status"></p>
       <div class="dialog-row end"><button data-act="close" class="primary">Done</button></div>
     </div>`;

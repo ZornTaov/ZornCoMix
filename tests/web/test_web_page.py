@@ -37,7 +37,7 @@ def test_a_pasted_list_fills_the_add_table(page, browser):
     assert rows[2]["url"] == "https://example.com/series/comic_b", rows[2]
 
 
-def test_the_colours_chosen_in_the_settings_hold_on_this_device(page, browser):
+def test_the_theme_chosen_in_the_settings_holds_on_this_device(page, browser):
     #dark chosen over a light device has to reach the select's own list too, which once kept the device's
     #colours and showed light text on a light list; and the choice is back before the page draws on reload
     script = browser.execute_script
@@ -46,7 +46,7 @@ def test_the_colours_chosen_in_the_settings_hold_on_this_device(page, browser):
              "return [document.documentElement.dataset.theme || null, root.colorScheme.trim(),"
              " root.getPropertyValue('--bg').trim(), getComputedStyle(document.querySelector('option')).backgroundColor]")
     try:
-        script("openSettings('colours')")
+        script("openSettings('theme')")
         script(choose, "dark")
         theme, scheme, bg, option = script(looks)
         assert (theme, scheme, bg) == ("dark", "dark", "#161615"), (theme, scheme, bg)

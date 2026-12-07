@@ -13,7 +13,7 @@ its archives' ComicInfo, an archive from elsewhere's own ComicInfo - one comic a
 series (`describe_many`, `edit_many`: only the fields changed, every comic checked quiet before any is
 written). Nothing else of the library is written.
 
-The colours (`theme.ts`) are the one setting kept in the browser, not the server, so each device keeps its own;
+The theme (`theme.ts`) is the one setting kept in the browser, not the server, so each device keeps its own;
 `public/theme.js` repeats the few lines that read it, loaded from `<head>` so a chosen theme is there before the
 first paint. The two share the `zcm-theme` key.
 
