@@ -61,6 +61,8 @@ export function openHelp(context: Context, how: HowRead = defaults): void {
   back.addEventListener("pointerdown", (event) => event.stopPropagation());
   const done = back.querySelector<HTMLButtonElement>('[data-act="close"]')!;
   done.onclick = close;
-  done.focus();
+  // focused where it is, at the foot of a list taller than a short screen, without scrolling the dialog down
+  // to it: it opened past its own title
+  done.focus({ preventScroll: true });
   open = close;
 }
