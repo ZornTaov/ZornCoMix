@@ -3,11 +3,11 @@
 import { api, type ComicSummary, type Fit, type GroupCovers } from "./api";
 import { openComicInfoDialog } from "./comicinfodialog";
 import { openCoverDialog, type CoverTarget } from "./coverdialog";
-import { el, esc, fitClass, refusal } from "./dom";
+import { el, esc, fitClass, keyFocus, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { cleanLibrary, type LibrarySettings, libraryDefaults, openLibrarySettings } from "./librarysettings";
-import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, moveTo, nextIssues, openingPage, pathLabel,
-  randomPick, readShare, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
+import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, moveTo, nearestInRow, nextIssues, openingPage,
+  pathLabel, randomPick, readShare, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 // each name encoded alone and joined with real slashes, so a folder's address reads as its path. the whole
 // rest of the address is decoded as one, so this comes back the same - a series named with a slash in it
@@ -63,6 +63,9 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   const main = page.querySelector("main")!;
   const search = page.querySelector<HTMLInputElement>('input[type="search"]')!;
   const arrange = page.querySelector<HTMLSelectElement>("select")!;
+  const bar = page.querySelector<HTMLElement>(".library-bar")!;
+  const randomButton = page.querySelector<HTMLButtonElement>('[data-act="random"]')!;
+  const scanButton = page.querySelector<HTMLButtonElement>('[data-act="scan"]')!;
   let comics: ComicSummary[] = cached ?? [];
   let covers: GroupCovers = cachedCovers;
   let settings: LibrarySettings = cachedSettings;
@@ -175,9 +178,9 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   // chosen, and brought into view below the bar that stays at the top, which a card scrolled up to the top
   // of the window would be under
   function choose(card: HTMLAnchorElement) {
-    card.focus({ preventScroll: true });
+    keyFocus(card);
     const box = card.getBoundingClientRect();
-    const top = page.querySelector(".library-bar")!.getBoundingClientRect().bottom + 8;
+    const top = bar.getBoundingClientRect().bottom + 8;
     if (box.top < top) window.scrollBy(0, box.top - top);
     else if (box.bottom > window.innerHeight - 8) window.scrollBy(0, box.bottom - window.innerHeight + 8);
   }
@@ -203,12 +206,58 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     if (event.target === window && chosen()) (document.activeElement as HTMLElement).blur();
   };
 
-  function spots(list: HTMLAnchorElement[]): Spot[] {
+  // cards, or what is in the bar, where each is drawn; what is in the bar is on no shelf
+  function spots(list: HTMLElement[]): Spot[] {
     const shelves = [...main.querySelectorAll("section")];
-    return list.map((card) => {
-      const box = card.getBoundingClientRect();
-      return { x: box.left, y: box.top, w: box.width, h: box.height, shelf: shelves.indexOf(card.closest("section")!) };
+    return list.map((item) => {
+      const box = item.getBoundingClientRect();
+      const section = item.closest("section");
+      return { x: box.left, y: box.top, w: box.width, h: box.height, shelf: section ? shelves.indexOf(section) : -1 };
     });
+  }
+
+  // what in the bar the arrows go along, in the page's order: the crumbs, the search, the arrangement and the
+  // buttons. a button busy - Refresh while it looks - is passed over
+  const barItems = () => [...bar.querySelectorAll<HTMLElement>(".crumbs a, input, select, button")]
+    .filter((item) => !(item as HTMLButtonElement).disabled);
+  const barItem = () => barItems().find((item) => item === document.activeElement) ?? null;
+
+  // ↑ from the top row of covers: up into the bar, to what is most nearly over the card
+  function intoBar(card: HTMLAnchorElement) {
+    const items = barItems();
+    const box = card.getBoundingClientRect();
+    const over = nearestInRow(spots(items), "bottom", box.left + box.width / 2);
+    if (over !== null) keyFocus(items[over]);
+  }
+
+  // the bar by key: ← → along it, ↑ ↓ between its rows when the crumbs have one of their own, and ↓ from its
+  // bottom row down to the cover under. the search box keeps ← → for its text until the caret is at that
+  // end of it. the arrangement keeps none of its arrows, which would change it and with it the page; enter
+  // or space opens it. true when the key was the bar's
+  function barKeys(event: KeyboardEvent, item: HTMLElement): boolean {
+    if (event.shiftKey) return false;
+    const move = event.key === "ArrowLeft" ? "left" : event.key === "ArrowRight" ? "right"
+      : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
+    if (!move) return false;
+    if (item === search) {
+      const start = search.selectionStart ?? 0;
+      const end = search.selectionEnd ?? 0;
+      if (move === "left" && end !== 0) return false;
+      if (move === "right" && start !== search.value.length) return false;
+    }
+    event.preventDefault();
+    const items = barItems();
+    const at = items.indexOf(item);
+    const laid = spots(items);
+    const to = moveTo(laid, at, move);
+    if (move === "down" && to === at) {
+      const list = cards();
+      const under = nearestInRow(spots(list), "top", laid[at].x + laid[at].w / 2);
+      if (under !== null) choose(list[under]);
+    } else if (to !== null && to !== at) {
+      keyFocus(items[to]);
+    }
+    return true;
   }
 
   // the library is drawn again whole - the fresh answer after the one kept, a comic marked read - and the
@@ -216,14 +265,17 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   // back to a place left by key, the card it was left through
   function draw() {
     const was = chosen();
-    const keep = was ? { href: was.getAttribute("href"), shelf: [...main.querySelectorAll("section")].indexOf(was.closest("section")!) } : null;
+    const keep = was ? { href: was.getAttribute("href"), shelf: [...main.querySelectorAll("section")].indexOf(was.closest("section")!),
+                         ringed: was.matches(":focus-visible") } : null;
     fill();
     const list = cards();
     if (keep) {
       const shelves = [...main.querySelectorAll("section")];
       const same = list.filter((card) => card.getAttribute("href") === keep.href);
       const back = same.find((card) => shelves.indexOf(card.closest("section")!) === keep.shelf) ?? same[0];
-      back?.focus({ preventScroll: true });
+      // ringed again only if it was: a card a click left the focus on stays as quiet as it was
+      if (back && keep.ringed) keyFocus(back);
+      else back?.focus({ preventScroll: true });
       return;
     }
     const left = leftThrough.get(address);
@@ -275,7 +327,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   function closeMenu() {
     popup?.remove();
     popup = null;
-    menuCard?.focus({ preventScroll: true });
+    if (menuCard) keyFocus(menuCard);
     menuCard = null;
   }
 
@@ -353,7 +405,8 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     document.body.append(popup);
     if (byKey) {
       menuCard = button.closest<HTMLAnchorElement>("a.card");
-      popup.querySelector("button")?.focus();
+      const first = popup.querySelector("button");
+      if (first) keyFocus(first);
     }
   }
 
@@ -375,7 +428,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
       : event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : null;
     if (to !== null) {
       event.preventDefault();
-      choices[to].focus();
+      keyFocus(choices[to]);
     } else if (event.key === "Escape") {
       event.preventDefault();
       closeMenu();
@@ -388,9 +441,11 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
       menuKeys(event, popup);
       return;
     }
+    const inBar = barItem();
+    if (inBar && barKeys(event, inBar)) return;
     const typing = (event.target as HTMLElement).closest?.("input, select, textarea");
     if (typing) {
-      // from the search box, esc puts the shelves back as they were, and down goes to what was found
+      // from the search box, esc puts the shelves back as they were; down to what was found is the bar's
       if (typing !== search) return;
       if (event.key === "Escape") {
         event.preventDefault();
@@ -399,9 +454,6 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
           draw();
         }
         search.blur();
-      } else if (event.key === "ArrowDown" && cards().length) {
-        event.preventDefault();
-        choose(cards()[0]);
       }
       return;
     }
@@ -411,12 +463,20 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
       return;
     }
     const card = chosen();
+    const letter = event.key.toLowerCase();
     if (event.key === "/") {
       event.preventDefault();
       search.focus();
       search.select();
+    } else if (letter === "r") {
+      // the bar's buttons pressed by key, doing just what a click does
+      event.preventDefault();
+      randomButton.click();
+    } else if (letter === "u") {
+      event.preventDefault();
+      if (!scanButton.disabled) scanButton.click();
     } else if (event.key === "Escape") {
-      card?.blur();
+      (card ?? inBar)?.blur();
     } else if (event.key === "Backspace") {
       const up = upFrom(browse, path);
       if (up === null) return;
@@ -440,7 +500,9 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
         return;
       }
       const to = moveTo(spots(list), card ? list.indexOf(card) : null, move);
-      if (to !== null) choose(list[to]);
+      // nothing above the top row but the bar
+      if (card && move === "up" && to === list.indexOf(card)) intoBar(card);
+      else if (to !== null) choose(list[to]);
     }
   };
   document.addEventListener("click", closeMenu);
@@ -468,7 +530,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   });
   search.addEventListener("input", draw);
   // opened as a trial: the reader keeps its place only once it is really being read
-  page.querySelector<HTMLButtonElement>('[data-act="random"]')!.onclick = () => {
+  randomButton.onclick = () => {
     const picked = randomPick(comics, browse, path);
     if (picked) open(picked.id, picked.at, true);
     else notify(comics.length ? "Everything here is read" : "No comics yet");
@@ -480,7 +542,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     draw();
   });
   page.querySelector<HTMLButtonElement>('[data-act="help"]')!.onclick = () => openHelp("library");
-  page.querySelector<HTMLButtonElement>('[data-act="scan"]')!.onclick = async (event) => {
+  scanButton.onclick = async (event) => {
     const button = event.target as HTMLButtonElement;
     button.disabled = true;
     button.textContent = "Looking…";

@@ -1,3 +1,16 @@
+// focus({ focusVisible }) is in firefox and webkit, not yet in typescript's own list of the options
+declare global {
+  interface FocusOptions { focusVisible?: boolean }
+}
+
+// focused as a key moves it, so it shows ringed whatever the engine would guess. webkit rings an element
+// focused from script only if the focus before it did not come from a click, however many keys have been
+// pressed since: after a click on Refresh, the arrows moved an unringed card about. chrome, which ignores
+// the option, already rings it by the key pressed
+export function keyFocus(item: HTMLElement) {
+  item.focus({ preventScroll: true, focusVisible: true });
+}
+
 export function el(tag: string, className = ""): HTMLElement {
   const made = document.createElement(tag);
   if (className) made.className = className;
