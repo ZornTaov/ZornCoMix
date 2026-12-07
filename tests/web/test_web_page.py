@@ -1,5 +1,6 @@
 #the web page's own handling, in a real browser: a pasted list filling the add table, the settings dialog
 #opening and closing, and the element path lists reordered by button and by drag without jumping about.
+import json
 import time
 
 import pytest
@@ -36,11 +37,65 @@ def test_a_pasted_list_fills_the_add_table(page, browser):
     assert rows[2]["url"] == "https://example.com/series/comic_b", rows[2]
 
 
+def test_the_theme_chosen_in_the_settings_holds_on_this_device(page, browser):
+    #dark chosen over a light device has to reach the select's own list too, which once kept the device's
+    #colours and showed light text on a light list; and the choice is back before the page draws on reload
+    script = browser.execute_script
+    choose = "const s = document.getElementById('theme'); s.value = arguments[0]; s.dispatchEvent(new Event('change'))"
+    looks = ("const root = getComputedStyle(document.documentElement);"
+             "return [document.documentElement.dataset.theme || null, root.colorScheme.trim(),"
+             " root.getPropertyValue('--bg').trim(), getComputedStyle(document.querySelector('option')).backgroundColor]")
+    try:
+        script("openSettings('theme')")
+        script(choose, "dark")
+        theme, scheme, bg, option = script(looks)
+        assert (theme, scheme, bg) == ("dark", "dark", "#161615"), (theme, scheme, bg)
+        assert option == "rgb(31, 31, 29)", option
+        open_page(browser, page.base + "/")
+        assert script("return [document.documentElement.dataset.theme, document.getElementById('theme').value]") \
+            == ["dark", "dark"]
+        script(choose, "light")
+        assert script(looks)[:2] == ["light", "light"]
+        script(choose, "system")
+        assert script(looks)[0] is None
+        assert script("return localStorage.getItem('zcm-updater-theme')") is None
+    finally:
+        #the browser's profile is kept for later tests, which expect the device's own colours
+        script("localStorage.removeItem('zcm-updater-theme')")
+
+
+def test_add_comics_keeps_its_ticks_as_the_defaults_and_nothing_else(config, page, browser):
+    #the server writes only what it is sent, so keeping the defaults sends the other settings back as they were
+    #read, not as half typed in the dialog; and the dialog's Save, which no longer shows them, keeps them as kept
+    script = browser.execute_script
+    on_disk = lambda: json.loads((config / "ComicScraper.json").read_text(encoding="utf-8"))
+    script("openSettings('running')")
+    wait_until(lambda: script("return !document.getElementById('cfg-save').disabled"), why="the settings were never read")
+    script("document.getElementById('c-max_depth').value = '5'; document.getElementById('cfg-save').click()")
+    wait_until(lambda: "Saved" in script("return document.getElementById('cfg-msg').textContent"), why="never saved")
+    script("document.getElementById('c-timeout').value = '99'; document.getElementById('set-close').click()")
+
+    script("for (const [id, on] of [['prefix', true], ['cbz', false], ['direction', false]]) "
+           "document.getElementById(id).checked = on;"
+           "document.getElementById('increment').value = '3'; document.getElementById('add-keep').click()")
+    wait_until(lambda: "Kept" in script("return document.getElementById('add-msg').textContent"), why="never kept")
+    kept = on_disk()
+    assert kept["max_depth"] == 5 and kept["timeout"] != 99, kept
+    assert {key: kept["add_defaults"][key] for key in ("prefix", "cbz", "direction_check", "increment")} == \
+        {"prefix": True, "cbz": False, "direction_check": False, "increment": 3}, kept["add_defaults"]
+
+    script("openSettings('running')")
+    wait_until(lambda: script("return document.getElementById('settings').open"))
+    script("document.getElementById('c-jobs').value = '2'; document.getElementById('cfg-save').click()")
+    wait_until(lambda: on_disk()["jobs"] == 2, why="the second save never landed")
+    assert on_disk()["add_defaults"] == kept["add_defaults"]
+
+
 def test_the_element_lists_reorder_by_button_and_by_drag(page, browser):
     #the settings dialog opens and closes on the way, as it did when these were only looked at
-    browser.execute_script("document.getElementById('open-config').click()")
+    browser.execute_script("document.getElementById('open-settings').click()")
     time.sleep(0.3)
-    browser.execute_script("document.getElementById('cfg-cancel').click()")
+    browser.execute_script("document.getElementById('set-close').click()")
 
     browser.execute_script("document.getElementById('open-elements').click()")
     #the lists arrive by fetch once the dialog opens

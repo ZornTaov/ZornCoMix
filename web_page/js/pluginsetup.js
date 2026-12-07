@@ -132,13 +132,6 @@ async function pluginJob(path, body, doing) {
   }
 }
 
-$("open-plugins").addEventListener("click", async () => {
-  $("pl-msg").className = "msg"; $("pl-msg").textContent = "";
-  drawPluginsDialog();
-  $("plugins").showModal();
-  await loadPlugins();
-});
-$("pl-close").addEventListener("click", () => $("plugins").close());
 $("pl-install").addEventListener("click", async () => {
   const url = $("pl-url").value.trim();
   if (!url) {

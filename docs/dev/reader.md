@@ -13,6 +13,10 @@ its archives' ComicInfo, an archive from elsewhere's own ComicInfo - one comic a
 series (`describe_many`, `edit_many`: only the fields changed, every comic checked quiet before any is
 written). Nothing else of the library is written.
 
+The theme (`theme.ts`) is the one setting kept in the browser, not the server, so each device keeps its own;
+`public/theme.js` repeats the few lines that read it, loaded from `<head>` so a chosen theme is there before the
+first paint. The two share the `zcm-theme` key.
+
 Its suite runs apart: `cd reader && python -m pytest` (offline, a couple of seconds; `reader/pytest.ini`
 makes it its own root) and `npm test` in `reader/web`. `tests/test_contract.py` there checks what it
 relies on comiclib for, so **run it after any comiclib change**. Build with

@@ -25,6 +25,12 @@
   --accent: #e8a33d;
   --line: #34302b;
 }
+/* a theme chosen in Library settings has to reach what the browser draws itself too - an opened select's
+   list, the scrollbars - or a dark page over a light device shows light text on a light list */
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
+/* WebKitGTK opens a select as a native menu that may not follow color-scheme at all */
+option { background: var(--surface); color: var(--text); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

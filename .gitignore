@@ -113,6 +113,7 @@
 !reader/web/public/*.png
 !reader/web/public/*.ico
 !reader/web/public/*.xml
+!reader/web/public/theme.js
 !reader/web/src/
 !reader/web/src/*.ts
 !reader/web/src/*.css
