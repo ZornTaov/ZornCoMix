@@ -186,27 +186,31 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
     frame.referrerPolicy = "strict-origin-when-cross-origin";
     return watchPlayer(frame, embed);
   }
-  if (found.kind === "flash" && found.url) {
-    try {
-      const api = await loadRuffle();
-      const holder = document.createElement("div");
-      holder.className = "embed embed-flash";
-      const player = api.newest().createPlayer();
-      holder.append(player);
-      // the box takes the movie's own shape once Ruffle has read it: a flash comic is often a wide strip,
-      // which a screen-shaped box would bury in black
-      player.addEventListener("loadedmetadata", () => {
-        const handle = player as unknown as { ruffle?: () => { metadata?: Shape }; metadata?: Shape };
-        const shape = handle.ruffle?.().metadata ?? handle.metadata;
-        if (shape?.width && shape?.height) holder.style.setProperty("--aspect", String(shape.width / shape.height));
-      });
-      // a load that fails goes back to the stand-in picture rather than leaving Ruffle's "something went wrong"
-      // in its place: Ruffle's build for engines without the newer WebAssembly extensions - 32-bit ARM WebKit
-      // gets it - starts, then fails every movie it is given
-      return { element: holder, start: (failed) => { player.load({ url: found.url }).catch(failed); } };
-    } catch {
-      return null;
-    }
-  }
+  if (found.kind === "flash" && found.url) return flashEmbed(found.url);
   return null;
+}
+
+// a flash file in Ruffle, or null when Ruffle itself could not be fetched. a page's own and the flash page
+// alone (flash.ts) both play it this way
+export async function flashEmbed(url: string): Promise<Embed | null> {
+  try {
+    const api = await loadRuffle();
+    const holder = document.createElement("div");
+    holder.className = "embed embed-flash";
+    const player = api.newest().createPlayer();
+    holder.append(player);
+    // the box takes the movie's own shape once Ruffle has read it: a flash comic is often a wide strip,
+    // which a screen-shaped box would bury in black
+    player.addEventListener("loadedmetadata", () => {
+      const handle = player as unknown as { ruffle?: () => { metadata?: Shape }; metadata?: Shape };
+      const shape = handle.ruffle?.().metadata ?? handle.metadata;
+      if (shape?.width && shape?.height) holder.style.setProperty("--aspect", String(shape.width / shape.height));
+    });
+    // a load that fails goes back to the stand-in picture rather than leaving Ruffle's "something went wrong"
+    // in its place: Ruffle's build for engines without the newer WebAssembly extensions - 32-bit ARM WebKit
+    // gets it - starts, then fails every movie it is given
+    return { element: holder, start: (failed) => { player.load({ url }).catch(failed); } };
+  } catch {
+    return null;
+  }
 }

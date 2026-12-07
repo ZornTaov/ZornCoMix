@@ -1,10 +1,11 @@
-// three screens, chosen by the address: #/browse/<how>/<where> is the library, #/read/<comic>[/<page>][/try] a
+// the screens, chosen by the address: #/browse/<how>/<where> is the library, #/read/<comic>[/<page>][/try] a
 // comic open for reading - /try one picked at random, whose place is kept only once it is really read - and
 // #/info/<comic>[/edit] what a comic is and where it came from, /edit with its form open, so the back button and
-// a bookmark all do what they should
+// a bookmark all do what they should. #/flash/<comic>/<page> is one page's flash file alone (flash.ts)
 import "./style.css";
 import type { Comic } from "./api";
 import { esc } from "./dom";
+import { openFlash } from "./flash";
 import { openInfo } from "./info";
 import { browseHash, openLibrary, rememberedBrowse } from "./library";
 import { openReader } from "./reader";
@@ -39,10 +40,16 @@ async function route() {
   const reading = location.hash.match(/^#\/read\/([0-9a-f]+)(?:\/(\d+))?(\/try)?/);
   const browsing = location.hash.match(/^#\/browse\/(folder|series|author|all)(?:\/(.*))?$/);
   const about = location.hash.match(/^#\/info\/([0-9a-f]+)(\/edit)?/);
+  const flash = location.hash.match(/^#\/flash\/([0-9a-f]+)\/(\d+)/);
   const cameFrom = shownBefore;
   shownBefore = true;
   try {
-    if (about) {
+    if (flash) {
+      document.body.classList.remove("reading");
+      const opened = now.keep(await openFlash(box, flash[1], Math.max(0, Number(flash[2]) - 1)));
+      if (!opened) return;
+      close = opened;
+    } else if (about) {
       document.body.classList.remove("reading");
       const opened = now.keep(await openInfo(box, about[1], () => {
         if (cameFrom) history.back();

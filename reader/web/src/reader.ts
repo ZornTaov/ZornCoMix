@@ -52,12 +52,11 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   const spread = el("div", "spread");
   stage.append(spread);
   const strip = el("div", "strip");
-  const standinButton = el("button", "standin-open") as HTMLButtonElement;
   const menu = el("div", "menu hidden");
   const sheet = el("div", "sheet hidden");
   const player = el("div", "player hidden");
   const toast = el("div", "toast hidden");
-  reader.append(stage, strip, standinButton, menu, sheet, player, toast);
+  reader.append(stage, strip, menu, sheet, player, toast);
   root.append(reader);
 
   function clamp(n: number, low: number, high: number) {
@@ -177,7 +176,6 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   function renderStrip() {
     stage.hidden = true;
     strip.hidden = false;
-    standinButton.hidden = true;
     applyLook();
     if (!scrolling) {
       scrolling = new Strip(strip, comic.pages, {
@@ -189,12 +187,11 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
           images.delete(n);
         },
         play(n, _holder, stillWanted) {
-          embedPage(n, (left) => { if (stillWanted()) offer(left); }, stillWanted);
+          embedPage(n, (left) => { if (stillWanted()) offer(left, n); }, stillWanted);
         },
         reading(n) {
           if (n === page()) return;
           view = viewOf(shown, n);
-          standinButton.hidden = true;
           updateMenu();
           shown[view].forEach((each) => looked.add(each));
           remember();
@@ -381,22 +378,47 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   }
 
   async function showStandIn(pages: number[]) {
-    standinButton.hidden = true;
     for (const n of pages.filter((at) => comic.pages[at].standin)) {
-      await embedPage(n, (left) => { if (shown[view]?.includes(n)) offer(left); });
+      await embedPage(n, (left) => { if (shown[view]?.includes(n)) offer(left, n); });
     }
   }
 
-  // a link to somewhere that cannot be embedded, or flash Ruffle could not load or play: a button opens it
-  function offer(left: StandIn) {
-    standinButton.hidden = false;
-    standinButton.textContent = left.kind === "link" ? "Open link" : left.kind === "video" ? "Play video" : "Open flash file";
-    standinButton.onclick = (event) => {
-      event.stopPropagation();
+  // a link to somewhere that cannot be embedded, or flash Ruffle could not load or play: buttons on the page
+  // open it. they sit on the stand-in itself, not over the screen: in a strip, one button floating there was
+  // read as belonging to the page at the top while it opened one further down
+  function offer(left: StandIn, n: number) {
+    const picture = images.get(n);
+    const at = picture?.parentElement;
+    if (!picture?.isConnected || !at) return;
+    // a strip's page has a box of its own to hold them; a spread's picture is given one
+    let host = at;
+    if (!at.classList.contains("strip-page") && !at.classList.contains("standin-page")) {
+      host = el("div", "standin-page");
+      picture.replaceWith(host);
+      host.append(picture);
+    }
+    // a strip offers again each time the page comes back on screen
+    host.querySelector(".standin-actions")?.remove();
+    const row = el("div", "standin-actions");
+    // a press here is the button's, not the start of a tap that turns the page or a drag
+    row.addEventListener("pointerdown", (event) => event.stopPropagation());
+    const button = (label: string, open: () => void) => {
+      const made = el("button", "standin-open") as HTMLButtonElement;
+      made.textContent = label;
+      made.onclick = (event) => { event.stopPropagation(); open(); };
+      row.append(made);
+    };
+    // flash in the standalone app, which pywebview marks with window.pywebview, opens the flash alone (flash.ts) in
+    // the system browser: the bare file there is only downloaded. in a browser that page would fail the same way
+    // this one did, while the file itself goes to a Ruffle extension
+    const alone = left.kind === "flash" && "pywebview" in window;
+    button(left.kind === "link" ? "Open link" : left.kind === "video" ? "Play video" : "Open flash file", () => {
       if (left.kind === "video" && left.url) playVideo(left.url);
       else if (left.kind === "link" && left.address) window.open(left.address, "_blank", "noopener");
+      else if (alone) window.open(`${location.origin}${location.pathname}#/flash/${comic.id}/${n + 1}`, "_blank", "noopener");
       else if (left.url) window.open(left.url, "_blank", "noopener");
-    };
+    });
+    host.append(row);
   }
 
   function playVideo(url: string) {
