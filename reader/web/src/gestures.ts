@@ -2,7 +2,8 @@
 // zooms, two fingers zoom by how far they spread and carry the page along as they move. the paged view
 // also has a sideways swipe to turn and one finger, or the mouse's left button, to pan a zoomed page or
 // scroll one taller than the screen; the scrolled one leaves one finger to the browser's own scrolling. done by hand rather than left
-// to the browser, which would zoom the whole page, menu and all, and turn nothing.
+// to the browser, which would zoom the whole page, menu and all, and turn nothing. taps are read from
+// pointers, or from touches on an engine that sends no pointers for a finger (webkitgtk).
 import { ZOOM_MAX, ZOOM_MIN } from "./layout";
 
 export interface GestureHandlers {
@@ -28,6 +29,8 @@ export interface GestureHandlers {
 const TAP_SLOP = 10;
 const SWIPE = 50;
 const DOUBLE = 280;
+// how long after a tap read from touches a mouse press is taken for the engine's copy of that tap
+const SYNTHESIZED = 800;
 
 // scrolls: the target is scrolled by the browser itself, with its own momentum, so one finger is left to
 // it - neither captured nor turned into swipes, which a zoomed strip panned sideways would be. a mouse has
@@ -44,8 +47,41 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
   let twoFingers = false;
   let lastTap = 0;
   let pendingTap: number | undefined;
+  // whether this engine sends a finger as pointers at all. webkitgtk sends none, only touches and, after
+  // the finger lifts, made-up mouse events, so a tap there is read from the touches instead; an engine
+  // that does send them has its taps read from the pointers alone, never twice
+  let touchPointers = false;
+  // one finger down, read from touches, for an engine that sends no pointers for it
+  let touch: { startX: number; startY: number; moved: boolean } | null = null;
+  // when a tap was last read from touches, so the mouse events made up from it are not read as a second
+  let touchTapAt = -Infinity;
+
+  const tapAt = (x: number, y: number) => {
+    const now = performance.now();
+    if (on.middle(x)) {
+      // only the middle waits to see whether a second tap follows; a tap on either side turns at once
+      if (now - lastTap < DOUBLE) {
+        window.clearTimeout(pendingTap);
+        lastTap = 0;
+        on.doubleTap(x, y);
+        return;
+      }
+      lastTap = now;
+      pendingTap = window.setTimeout(() => on.tap(x, y), DOUBLE);
+      return;
+    }
+    lastTap = 0;
+    on.tap(x, y);
+  };
 
   const down = (event: PointerEvent) => {
+    if (event.pointerType === "touch") touchPointers = true;
+    // a mouse pointer with no button held is no press: webkitgtk sends one ahead of the mouse events it makes
+    // up from a finger's tap, and never its pointerup, so kept it would sit in `pointers` for good and every
+    // tap after it would be taken for a second finger's
+    if (event.pointerType === "mouse" && event.buttons === 0) return;
+    // the mouse events an engine makes up from a tap already read from its touches: the same tap again
+    if (event.pointerType === "mouse" && performance.now() - touchTapAt < SYNTHESIZED) return;
     // a video's controls, or flash being played, take their own taps; capturing them here would turn the
     // page under a finger pressing play
     if ((event.target as Element).closest?.(".embed")) return;
@@ -92,22 +128,7 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
     const totalX = held.x - held.startX;
     const totalY = held.y - held.startY;
     if (!moved) {
-      const now = performance.now();
-      if (on.middle(held.x)) {
-        // only the middle waits to see whether a second tap follows; a tap on either side turns at once
-        if (now - lastTap < DOUBLE) {
-          window.clearTimeout(pendingTap);
-          lastTap = 0;
-          on.doubleTap(held.x, held.y);
-          return;
-        }
-        lastTap = now;
-        const x = held.x, y = held.y;
-        pendingTap = window.setTimeout(() => on.tap(x, y), DOUBLE);
-        return;
-      }
-      lastTap = 0;
-      on.tap(held.x, held.y);
+      tapAt(held.x, held.y);
       return;
     }
     // a zoomed page swipes as one bigger than the screen does: whether it turns is the handler's to say, by
@@ -135,13 +156,28 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
   };
 
   const touchStart = (event: TouchEvent) => {
+    if ((event.target as Element).closest?.(".embed")) {
+      touch = null;
+      return;
+    }
+    if (event.touches.length === 1) {
+      const finger = event.touches[0];
+      touch = { startX: finger.clientX, startY: finger.clientY, moved: false };
+      return;
+    }
+    // a second finger: never a tap, whichever lifts first
+    touch = null;
     if (event.touches.length !== 2) return;
-    if ((event.target as Element).closest?.(".embed")) return;
     twoFingers = true;
     pinch = { ...between(event.touches), scale: on.scale() };
   };
 
   const touchMove = (event: TouchEvent) => {
+    // a finger slid further than a tap's slop is scrolling, even if it comes back to where it landed
+    if (touch && event.touches.length === 1) {
+      const finger = event.touches[0];
+      if (Math.hypot(finger.clientX - touch.startX, finger.clientY - touch.startY) > TAP_SLOP) touch.moved = true;
+    }
     if (!pinch || event.touches.length !== 2) return;
     if (event.cancelable) event.preventDefault();
     const now = between(event.touches);
@@ -155,6 +191,15 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
 
   // a finger lifted ends the pinch; one finger still down goes on as one finger
   const touchEnd = (event: TouchEvent) => {
+    const one = touch;
+    if (event.touches.length === 0) touch = null;
+    if (one && event.type === "touchend" && event.touches.length === 0 && !touchPointers) {
+      const finger = event.changedTouches[0];
+      if (!one.moved && Math.hypot(finger.clientX - one.startX, finger.clientY - one.startY) <= TAP_SLOP) {
+        touchTapAt = performance.now();
+        tapAt(finger.clientX, finger.clientY);
+      }
+    }
     if (!pinch || event.touches.length === 2) return;
     pinch = null;
     on.pinchEnd();
