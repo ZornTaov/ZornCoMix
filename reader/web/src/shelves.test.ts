@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ComicSummary } from "./api";
-import { compareComics, editableTogether, grewBy, moveTo, openingPage, pathOf, randomPick, readShare, reading,
+import { compareComics, editableTogether, grewBy, moveTo, nearestInRow, openingPage, pathOf, randomPick, readShare, reading,
   recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 const comic = (over: Partial<ComicSummary>): ComicSummary => ({
@@ -331,6 +331,20 @@ describe("moving about by key", () => {
     expect(moveTo(spots, 6, "nextShelf")).toBe(6);
     expect(moveTo(spots, 6, "first")).toBe(0);
     expect(moveTo(spots, 1, "last")).toBe(7);
+  });
+
+  it("crosses to and from the bar by what is most nearly over or under", () => {
+    // the covers' top row, under ↓ from the bar
+    expect(nearestInRow(spots, "top", 120)).toBe(1);
+    expect(nearestInRow(spots, "top", 9999)).toBe(3);
+    // a narrow screen's bar: the crumbs on a row of their own over the search box and three buttons, ↑ from a
+    // cover landing in the row nearest the covers
+    const bar: Spot[] = [{ x: 0, y: 0, w: 80, h: 24, shelf: -1 }, { x: 90, y: 0, w: 60, h: 24, shelf: -1 },
+                         { x: 0, y: 40, w: 200, h: 36, shelf: -1 }, { x: 210, y: 42, w: 70, h: 32, shelf: -1 },
+                         { x: 290, y: 42, w: 70, h: 32, shelf: -1 }];
+    expect(nearestInRow(bar, "bottom", 50)).toBe(2);
+    expect(nearestInRow(bar, "bottom", 330)).toBe(4);
+    expect(nearestInRow([], "bottom", 50)).toBeNull();
   });
 
   it("reads the keys, shift with an arrow going by shelf", () => {

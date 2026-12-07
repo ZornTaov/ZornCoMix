@@ -308,3 +308,15 @@ export function moveTo(spots: Spot[], from: number | null, move: ShelfMove): num
     }
   }
 }
+
+// crossing between the bar at the top and the shelves: ↑ from the top row of covers lands on what in the
+// bar's bottom row is most nearly over the card, ↓ from the bar on the cover in the top row most nearly
+// under it. the bar is rows too, since on a narrow screen the crumbs take a row of their own above the rest
+export function nearestInRow(spots: Spot[], edge: "top" | "bottom", x: number): number | null {
+  if (!spots.length) return null;
+  const tops = spots.map((spot) => spot.y);
+  const rowTop = edge === "top" ? Math.min(...tops) : Math.max(...tops);
+  const row = spots.map((spot, at) => ({ spot, at })).filter(({ spot }) => Math.abs(spot.y - rowTop) <= spot.h / 2);
+  const off = (spot: Spot) => Math.abs(spot.x + spot.w / 2 - x);
+  return row.reduce((best, each) => off(each.spot) < off(best.spot) ? each : best).at;
+}
