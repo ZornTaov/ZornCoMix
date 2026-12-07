@@ -36,6 +36,32 @@ def test_a_pasted_list_fills_the_add_table(page, browser):
     assert rows[2]["url"] == "https://example.com/series/comic_b", rows[2]
 
 
+def test_the_colours_chosen_in_the_header_hold_on_this_device(page, browser):
+    #dark chosen over a light device has to reach the select's own list too, which once kept the device's
+    #colours and showed light text on a light list; and the choice is back before the page draws on reload
+    script = browser.execute_script
+    choose = "const s = document.getElementById('theme'); s.value = arguments[0]; s.dispatchEvent(new Event('change'))"
+    looks = ("const root = getComputedStyle(document.documentElement);"
+             "return [document.documentElement.dataset.theme || null, root.colorScheme.trim(),"
+             " root.getPropertyValue('--bg').trim(), getComputedStyle(document.querySelector('option')).backgroundColor]")
+    try:
+        script(choose, "dark")
+        theme, scheme, bg, option = script(looks)
+        assert (theme, scheme, bg) == ("dark", "dark", "#161615"), (theme, scheme, bg)
+        assert option == "rgb(31, 31, 29)", option
+        open_page(browser, page.base + "/")
+        assert script("return [document.documentElement.dataset.theme, document.getElementById('theme').value]") \
+            == ["dark", "dark"]
+        script(choose, "light")
+        assert script(looks)[:2] == ["light", "light"]
+        script(choose, "system")
+        assert script(looks)[0] is None
+        assert script("return localStorage.getItem('zcm-updater-theme')") is None
+    finally:
+        #the browser's profile is kept for later tests, which expect the device's own colours
+        script("localStorage.removeItem('zcm-updater-theme')")
+
+
 def test_the_element_lists_reorder_by_button_and_by_drag(page, browser):
     #the settings dialog opens and closes on the way, as it did when these were only looked at
     browser.execute_script("document.getElementById('open-config').click()")

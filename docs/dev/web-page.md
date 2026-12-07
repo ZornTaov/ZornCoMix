@@ -21,7 +21,9 @@ state (`editing`, `checkJob`, `paths`), and an imported `let` cannot be assigned
 must be declared in exactly one file, and **only `main.js` may call anything as it loads**, since a
 script can then use what a later one declares. The one exception is a plugin's own `dialog.js`, served from
 `/plugins/<name>/` and loaded on demand long after `main.js` has run, which registers itself in `pluginForms`
-as it loads. A part of the page only the built-in scraper has is marked `builtin-only`, and one only a
+as it loads. The other is `theme.js`, loaded from `<head>` rather than with the rest, which sets the
+page's `data-theme` as it loads so a chosen theme is there before the first paint; it hooks up the header's
+select on `DOMContentLoaded`. A part of the page only the built-in scraper has is marked `builtin-only`, and one only a
 plugin comic has `plugin-only`; a `with-plugin` class on the add section or the editor picks which shows. `index.html` loads them in order, `main.js` last. A new
 file needs a `<script>` tag there, and a new folder needs its two lines in `.gitignore`.
 `tests/web/test_web_status.py` runs the Result column's expression out of `js/library.js` by text, so moving

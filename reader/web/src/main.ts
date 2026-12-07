@@ -10,7 +10,10 @@ import { browseHash, openLibrary, rememberedBrowse } from "./library";
 import { openReader } from "./reader";
 import { type Route, screens } from "./routing";
 import { type Browse, pathOf } from "./shelves";
+import { followOtherTabs } from "./theme";
 import { watchUnderway } from "./underway";
+
+followOtherTabs();
 
 const root = document.getElementById("app")!;
 let close: () => void = () => undefined;

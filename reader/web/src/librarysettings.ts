@@ -2,6 +2,7 @@
 // read: those are kept per comic and series, and a shelf is neither
 import { api } from "./api";
 import { el, refusal } from "./dom";
+import { chooseTheme, savedTheme, type Theme, THEME_LABELS } from "./theme";
 
 export interface LibrarySettings {
   // how many days a comic that gained pages stays under "recently updated"; 0 leaves the shelf out
@@ -41,6 +42,11 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
       <div class="dialog-row">
         <label><input type="checkbox" name="clearRead"> Reading a comic's new pages takes it off <i>Recently updated</i></label>
       </div>
+      <div class="dialog-row">
+        <label>Colours <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
+          `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
+      </div>
+      <p class="muted">The colours are kept on this device only.</p>
       <p class="form-message" role="status"></p>
       <div class="dialog-row end"><button data-act="close" class="primary">Done</button></div>
     </div>`;
@@ -72,6 +78,10 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
     save({ recentDays: Number(days.value) }).then(() => { days.value = String(settings.recentDays); });
   });
   clearRead.addEventListener("change", () => save({ clearRead: clearRead.checked }));
+  // not one of the library's settings: it never goes to the server, so each device keeps its own
+  const theme = dialog.querySelector<HTMLSelectElement>('[name="theme"]')!;
+  theme.value = savedTheme();
+  theme.addEventListener("change", () => chooseTheme(theme.value as Theme));
 
   function close() {
     back.remove();

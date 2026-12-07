@@ -9,13 +9,25 @@
     goes dark with the rest, rather than staying light inside a dark page*/
   color-scheme: light dark;
 }
+/*dark when the device prefers it and light was not chosen in the header, or when dark was (js/theme.js)*/
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161615; --panel: #1f1f1d; --ink: #e9e7e2; --muted: #9b9993; --line: #33322f;
     --accent: #7ea2ff; --accent-ink: #10131a; --ok: #62c48a; --bad: #ff8a80; --warn: #e0b04f;
     --run: #7ea2ff; --soft: #292826;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --ink: #e9e7e2; --muted: #9b9993; --line: #33322f;
+  --accent: #7ea2ff; --accent-ink: #10131a; --ok: #62c48a; --bad: #ff8a80; --warn: #e0b04f;
+  --run: #7ea2ff; --soft: #292826;
+  color-scheme: dark;
+}
+/*a chosen theme has to reach what the browser draws itself as well, or a dark page over a light device
+  opens a select onto a light list*/
+:root[data-theme="light"] { color-scheme: light; }
+/*WebKitGTK opens a select as a native menu that may not follow color-scheme at all*/
+option { background: var(--panel); color: var(--ink); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -23,6 +35,7 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px;
   padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 header h1 { font-size: 17px; margin: 0; }
 header .meta { color: var(--muted); font-size: 13px; }
+header .theme { margin-left: auto; font-size: 13px; }
 main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px;
   padding: 16px 20px 40px; max-width: 1500px; margin: 0 auto; }
 @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } }
