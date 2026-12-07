@@ -386,7 +386,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   // a link to somewhere that cannot be embedded, or flash Ruffle could not load or play: buttons on the page
   // open it. they sit on the stand-in itself, not over the screen: in a strip, one button floating there was
   // read as belonging to the page at the top while it opened one further down.
-  // in the standalone app, flash gets a second button opening this very page in a new tab: the failure there is
+  // in the standalone app, flash gets a second button opening the flash alone in a new tab: the failure there is
   // the webview's own, whose Ruffle cannot run, and the system browser it opens in plays it - while the bare
   // file only downloads there, into a tab the Ruffle extension will not touch. the file stays on offer for a
   // browser's Ruffle extension or a flash player of its own
@@ -421,7 +421,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     // same page in the same browser, failing the same way, while the file itself goes to a Ruffle extension
     if (left.kind === "flash" && "pywebview" in window) {
       button("Open in browser", () => {
-        window.open(`${location.origin}${location.pathname}#/read/${comic.id}/${n + 1}`, "_blank", "noopener");
+        window.open(`${location.origin}${location.pathname}#/flash/${comic.id}/${n + 1}`, "_blank", "noopener");
       });
     }
     host.append(row);
