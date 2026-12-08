@@ -1,7 +1,8 @@
 // the screens, chosen by the address: #/browse/<how>/<where> is the library, #/read/<comic>[/<page>][/try] a
 // comic open for reading - /try one picked at random, whose place is kept only once it is really read - and
 // #/info/<comic>[/edit] what a comic is and where it came from, /edit with its form open, so the back button and
-// a bookmark all do what they should. #/flash/<comic>/<page> is one page's flash file alone (flash.ts)
+// a bookmark all do what they should. #/flash/<comic>/<page>[?swf=<address>] is one page's flash file alone
+// (flash.ts); ?swf= is for the window that opens it (media.ts flashAlone), the page itself asks the api
 import "./style.css";
 import type { Comic } from "./api";
 import { esc } from "./dom";

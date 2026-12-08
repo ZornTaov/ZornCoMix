@@ -72,6 +72,19 @@ export function keyAction(key: string, shift: boolean, direction: "ltr" | "rtl")
   }
 }
 
+// what a key does to a video page that has the focus, ahead of the reader's own keys: the arrows seek and space
+// plays, done by the reader so every engine agrees (Chrome's controls seek with the arrows, WebKit's ignore
+// them). time runs forward on the right arrow whatever the reading direction; shift keeps the reader's jumps
+export const VIDEO_SEEK = 5;
+
+export function videoKey(key: string, shift: boolean): number | "play" | null {
+  if (shift) return null;
+  if (key === "ArrowRight") return VIDEO_SEEK;
+  if (key === "ArrowLeft") return -VIDEO_SEEK;
+  if (key === " ") return "play";
+  return null;
+}
+
 // the pages to have fetched and decoded around a view, nearest first, so the next turn is instant
 export function wanted(shown: number[][], view: number, ahead: number, behind: number): number[] {
   const out: number[] = [];

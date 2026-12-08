@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { latch, videoEmbed, vimeoEmbed, youtubeEmbed } from "./media";
+import { flashAlone, latch, videoEmbed, vimeoEmbed, youtubeEmbed } from "./media";
+
+describe("flash alone", () => {
+  it("counts the page from 1 and carries the swf's full address", () => {
+    const swf = "/api/comics/ab12/pages/4/original";
+    const made = flashAlone("http://127.0.0.1:8082/#/read/ab12/5", "ab12", 4, swf);
+    expect(made).toBe("http://127.0.0.1:8082/#/flash/ab12/5?swf="
+                      + encodeURIComponent("http://127.0.0.1:8082/api/comics/ab12/pages/4/original"));
+    expect(new URLSearchParams(made.split("?")[1]).get("swf")).toBe("http://127.0.0.1:8082" + swf);
+  });
+
+  it("keeps the folder a reader is served from", () => {
+    expect(flashAlone("https://example.com/reader/?x=1#/read/ab12", "ab12", 0, "/api/comics/ab12/pages/0/original"))
+      .toMatch(/^https:\/\/example\.com\/reader\/#\/flash\/ab12\/1\?swf=/);
+  });
+});
 
 describe("youtube", () => {
   it("embeds a video however the note links it", () => {
