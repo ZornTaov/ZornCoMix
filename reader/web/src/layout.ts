@@ -72,15 +72,23 @@ export function keyAction(key: string, shift: boolean, direction: "ltr" | "rtl")
   }
 }
 
-// what a key does to a video page that has the focus, ahead of the reader's own keys: the arrows seek and space
-// plays, done by the reader so every engine agrees (Chrome's controls seek with the arrows, WebKit's ignore
-// them). time runs forward on the right arrow whatever the reading direction; shift keeps the reader's jumps
-export const VIDEO_SEEK = 5;
+// what a key does to a video page that has the focus, ahead of the reader's own keys: the arrows seek a second,
+// , and . step a frame, paused, as YouTube's do, and space plays - done by the reader so every engine agrees
+// (Chrome's controls seek with the arrows, WebKit's ignore them). a page's video is often a clip of a few
+// seconds, which a longer seek skipped most of. time runs forward on the right whatever the reading direction;
+// shift keeps the reader's jumps
+export const VIDEO_SEEK = 1;
+// a browser does not say a video's frame rate: one frame of the usual 30
+export const VIDEO_FRAME = 1 / 30;
 
-export function videoKey(key: string, shift: boolean): number | "play" | null {
+export type VideoStep = { by: number; pause: boolean } | "play";
+
+export function videoKey(key: string, shift: boolean): VideoStep | null {
   if (shift) return null;
-  if (key === "ArrowRight") return VIDEO_SEEK;
-  if (key === "ArrowLeft") return -VIDEO_SEEK;
+  if (key === "ArrowRight") return { by: VIDEO_SEEK, pause: false };
+  if (key === "ArrowLeft") return { by: -VIDEO_SEEK, pause: false };
+  if (key === ".") return { by: VIDEO_FRAME, pause: true };
+  if (key === ",") return { by: -VIDEO_FRAME, pause: true };
   if (key === " ") return "play";
   return null;
 }
