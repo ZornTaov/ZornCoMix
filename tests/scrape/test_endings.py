@@ -82,11 +82,13 @@ def test_a_comic_that_wraps_round_stops_there_on_every_later_run_too(tmp_path, s
     #on the newest page, and to it page 1 is an address it has never visited - so the comic's own record
     #of which page is which, or failing that where the comic starts, is what says it has come round again
     out, done = scrape(tmp_path, site + "/w/1", keep_index)
-    assert len(pages_in(out)) == PAGES
+    #a short count says why the run stopped where it did: once on CI the first run saved 3 pages of 5, and the
+    #count alone left nothing to go on
+    assert len(pages_in(out)) == PAGES, (pages_in(out), done.returncode, done.stdout[-600:])
     out, done = scrape(tmp_path, site + "/w/{0}".format(PAGES), "-i", str(PAGES), keep_index)
     assert done.returncode == 0, done.stdout[-400:]
     assert "come round to" in done.stdout, done.stdout[-400:]
-    assert len(pages_in(out)) == PAGES, pages_in(out)
+    assert len(pages_in(out)) == PAGES, (pages_in(out), done.stdout[-600:])
     meta = read_meta(out)
     assert meta["settings"]["url"].endswith("/w/{0}".format(PAGES))
     assert meta["settings"]["increment"] == PAGES
