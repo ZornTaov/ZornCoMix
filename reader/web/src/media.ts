@@ -187,19 +187,16 @@ function holdWhileSeeking(video: HTMLVideoElement) {
   let held = false;
   let lifting = 0;
   // the frame the video shows now. at a seek's start that is still the last settled one: the engine clears it
-  // only after. copied at the size it is shown, never bigger: getting a frame out of WebKitGTK's player took
-  // ~90 ms on that laptop whatever the size, but there is no use paying for pixels no one sees
+  // only after. copied at the video's own size, so it is exactly its shape: shrunk to the size shown, width and
+  // height rounded apart made it a hair of another shape, fitted a fraction of a pixel differently from the video
+  // - a slight zoom in and out at every seek. and shrinking saved next to nothing: getting a frame out of
+  // WebKitGTK's player took ~90 ms on that laptop whatever the size
   const grab = () => {
     if (!video.videoWidth) return;
     try {
-      const at = video.getBoundingClientRect();
-      const scale = Math.min(1, (at.width * devicePixelRatio) / video.videoWidth,
-                             (at.height * devicePixelRatio) / video.videoHeight);
-      const width = Math.max(1, Math.round(video.videoWidth * scale));
-      const height = Math.max(1, Math.round(video.videoHeight * scale));
-      if (still.width !== width) still.width = width;
-      if (still.height !== height) still.height = height;
-      still.getContext("2d")?.drawImage(video, 0, 0, width, height);
+      if (still.width !== video.videoWidth) still.width = video.videoWidth;
+      if (still.height !== video.videoHeight) still.height = video.videoHeight;
+      still.getContext("2d")?.drawImage(video, 0, 0);
       held = true;
     } catch {
       // a frame the engine will not hand over: it clears as before
