@@ -17,6 +17,9 @@ export function browseHash(browse: Browse, path = ""): string {
 }
 
 const REMEMBERED = "reader.browse";
+// how long the search box waits after a letter before drawing what is found, in milliseconds: short enough to
+// feel at once, long enough that a word typed at speed is drawn once rather than at every letter
+const TYPING_PAUSE = 150;
 
 // how the library was last laid out on this device; only a convenience, so a browser that will not keep
 // it just starts from folders
@@ -107,8 +110,13 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     };
   }
 
-  // the next issues of series read to their ends, which count as new pages though never opened
+  // the next issues of series read to their ends, which count as new pages though never opened. worked out
+  // again only for a fresh answer from the server, never for a letter typed in the search box: it sorts every
+  // series in the library, and the answer cannot change until the library does
   let next = new Set<string>();
+  let nextOf: ComicSummary[] | null = null;
+  // a search waiting for the typing to pause; any drawing meanwhile draws it already
+  let typingTimer: number | undefined;
 
   function card(comic: ComicSummary, away = true, growth = false): string {
     const badge = comic.new > 0 && comic.position !== null ? `<span class="badge new">${comic.new} new</span>`
@@ -264,6 +272,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   // card chosen stays chosen through it: the same one on the same shelf, since a comic can be on two. coming
   // back to a place left by key, the card it was left through
   function draw() {
+    window.clearTimeout(typingTimer);
     const was = chosen();
     const keep = was ? { href: was.getAttribute("href"), shelf: [...main.querySelectorAll("section")].indexOf(was.closest("section")!),
                          ringed: was.matches(":focus-visible") } : null;
@@ -288,7 +297,10 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
 
   function fill() {
     crumbs();
-    next = nextIssues(comics);
+    if (nextOf !== comics) {
+      next = nextIssues(comics);
+      nextOf = comics;
+    }
     const query = search.value.trim();
     if (!comics.length) {
       main.innerHTML = '<p class="empty">No comics yet. The library is looked over every few minutes; Refresh looks now.</p>';
@@ -528,7 +540,14 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     // a comic that has gained pages since it was read through opens on its first new page
     open(link.dataset.id!, comic ? openingPage(comic) : null);
   });
-  search.addEventListener("input", draw);
+  // what is found is drawn once the typing pauses, not at every letter: the first letter or two match nearly
+  // every comic, and drawing a card for each of them again at each key made the typing itself lag. a box
+  // emptied puts the shelves back at once
+  search.addEventListener("input", () => {
+    window.clearTimeout(typingTimer);
+    if (!search.value.trim()) draw();
+    else typingTimer = window.setTimeout(draw, TYPING_PAUSE);
+  });
   // opened as a trial: the reader keeps its place only once it is really being read
   randomButton.onclick = () => {
     const picked = randomPick(comics, browse, path);
@@ -559,6 +578,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   const done = () => {
     closeMenu();
     window.clearTimeout(toastTimer);
+    window.clearTimeout(typingTimer);
     document.removeEventListener("click", closeMenu);
     window.removeEventListener("keydown", keys);
     window.removeEventListener("blur", leaving);
