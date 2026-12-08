@@ -50,6 +50,11 @@ DEFAULTS = {
     #a native flash player to give flash files to, for a web engine that cannot run Ruffle (32-bit WebKit).
     #empty keeps Ruffle in the page
     "flash_player": "",
+    #a command to run as something is handed on, so a machine can say it is opening - a slow one shows nothing
+    #until the new window is up. one command (a list: the program and its first arguments) for each kind of
+    #hand-off, "flash" and "link", given the name of what is opening as its last argument; run without waiting,
+    #its failures ignored. empty runs nothing. kept out of the settings page: it is the machine's, not the reader's
+    "announce": {},
     "width": 1200,
     "height": 800,
     "maximized": False,
@@ -172,18 +177,40 @@ def is_flash(uri):
         return False
 
 
+#the "announce" command for a kind of hand-off, given what is opening (DEFAULTS). nothing when there is none, or
+#it is not a list of strings: a hand-edited settings file is not to stop links opening
+def announce(commands, kind, name):
+    command = (commands or {}).get(kind) if isinstance(commands, dict) else None
+    if not command or not isinstance(command, list) or not all(isinstance(part, str) for part in command):
+        return
+    detach = {"start_new_session": True} if os.name != "nt" else {}
+    try:
+        subprocess.Popen(command + [name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **detach)
+    except OSError:
+        pass
+
+
+#a link announced by its site: "youtube.com" says more than "Firefox", which a machine knows already
+def link_name(uri):
+    host = urllib.parse.urlsplit(uri).hostname or uri
+    return host[4:] if host.startswith("www.") else host
+
+
 #an address a page opened in a new window: flash to the native player when one is set, the rest to the system
 #browser. it asks the server first, so it runs off the window's thread
-def open_elsewhere(uri, player, log_folder):
+def open_elsewhere(uri, player, log_folder, commands=None):
     swf = swf_address(uri) if player and os.path.isfile(player) else None
     if swf and is_flash(swf):
         print("{0}: flash -> {1} {2}".format(APP, player, swf), flush=True)
+        announce(commands, "flash", "Flash")
         os.makedirs(log_folder, exist_ok=True)
         with open(os.path.join(log_folder, "flash-player.log"), "a") as log:
             detach = {"start_new_session": True} if os.name != "nt" else {}
             subprocess.Popen([player, swf], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **detach)
         return
     print("{0}: opened in the browser: {1}".format(APP, uri), flush=True)
+    announce(commands, "link", link_name(uri))
     webbrowser.open(uri, 2, True)
 
 
@@ -357,8 +384,8 @@ def hook_gtk(window, settings):
 
     def opened(view, action):
         uri = action.get_request().get_uri()
-        threading.Thread(target=open_elsewhere, args=(uri, settings.get("flash_player"),
-                                                      data_folder()), daemon=True).start()
+        threading.Thread(target=open_elsewhere, args=(uri, settings.get("flash_player"), data_folder(),
+                                                      settings.get("announce")), daemon=True).start()
         #no view of its own: WebKit makes no window
         return None
 

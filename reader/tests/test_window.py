@@ -120,6 +120,37 @@ def test_flash_without_a_player_and_every_other_address_go_to_the_browser(monkey
     assert opened == [page, "https://example.com/"]
 
 
+def test_a_hand_off_is_announced_only_by_a_command_the_settings_give(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(window.subprocess, "Popen", lambda command, **_: ran.append(command))
+    monkeypatch.setattr(window.webbrowser, "open", lambda *_: None)
+    window.open_elsewhere("https://www.youtube.com/watch?v=xJytGuN4mDg", "", str(tmp_path))
+    assert ran == []
+    commands = {"link": ["opening", "--app-id", "browser"], "flash": ["opening", "--app-id", "player"]}
+    window.open_elsewhere("https://www.youtube.com/watch?v=xJytGuN4mDg", "", str(tmp_path), commands)
+    assert ran == [["opening", "--app-id", "browser", "youtube.com"]]
+    #a hand-edited file that says something else is no reason for a link not to open
+    for broken in ({"link": "opening"}, {"link": [1, 2]}, ["opening"], None):
+        window.announce(broken, "link", "example.com")
+    assert len(ran) == 1
+
+
+def test_a_flash_hand_off_is_announced_as_flash(monkeypatch, tmp_path):
+    ran = []
+    player = tmp_path / "ruffle"
+    player.write_text("")
+    monkeypatch.setattr(window.subprocess, "Popen", lambda command, **_: ran.append(command))
+    monkeypatch.setattr(window, "is_flash", lambda uri: True)
+    window.open_elsewhere("http://127.0.0.1:8082/#/flash/ab12/5", str(player), str(tmp_path),
+                          {"flash": ["opening"]})
+    assert ran[0] == ["opening", "Flash"]
+    assert ran[1][0] == str(player)
+
+
+def test_announce_failing_to_start_is_not_an_error():
+    window.announce({"link": [os.path.join("no", "such", "program")]}, "link", "example.com")
+
+
 def test_linux_gets_what_webkitgtk_needs_without_overriding_a_launcher(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     environ = {"GST_PLUGIN_FEATURE_RANK": "mine"}

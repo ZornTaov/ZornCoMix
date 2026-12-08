@@ -92,6 +92,9 @@ def test_a_page_the_comic_really_puts_up_is_recorded(comic):
     meta = first_scrape(base, folder)
     was_updated = meta.get("updated")
     handler.pages = 4
+    #a second later: "updated" is kept to the second, and a fast machine finished both runs inside one, so the
+    #time a real new page wrote looked like no change at all
+    time.sleep(1.1)
     scrape(folder, meta["settings"]["url"])
     meta, runs = runs_of(folder)
     assert len(pages_in(folder)) == 4, pages_in(folder)
