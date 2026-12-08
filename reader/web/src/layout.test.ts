@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ManyInfo, Page } from "./api";
 import { addable, boxHtml, type InfoForm } from "./comicinfoform";
 import { changeOf, holding, shownKeys } from "./comicinfodialog";
-import { around, bookmarkList, chapterOf, chapterTarget, enlarged, gotoStep, keyAction, pageAt, panRange, pinched, placeStrip, stripLeft, stripTurn, swipeTurns, tapAction, trialKept, typedPage, VIDEO_SEEK, videoKey, viewOf, views, wanted, type Zoom, zigzag } from "./layout";
+import { around, bookmarkList, chapterOf, chapterTarget, enlarged, gotoStep, keyAction, pageAt, panRange, pinched, placeStrip, stripLeft, stripTurn, swipeTurns, tapAction, trialKept, typedPage, VIDEO_FRAME, VIDEO_SEEK, videoKey, viewOf, views, wanted, type Zoom, zigzag } from "./layout";
 import { clean, merged, paddingKey, scopeOf, sidePadding } from "./settings";
 import { runLine, startingValues } from "./info";
 import { coverMessage, refusal } from "./dom";
@@ -83,10 +83,15 @@ describe("taps and keys", () => {
     expect(keyAction("[", false, "ltr")).toBe("previousChapter");
   });
 
-  it("has a focused video seek with the arrows and play with space, leaving shift and the rest to the reader", () => {
-    expect(videoKey("ArrowRight", false)).toBe(VIDEO_SEEK);
-    expect(videoKey("ArrowLeft", false)).toBe(-VIDEO_SEEK);
+  it("has a focused video seek with the arrows, step a frame paused with , and ., and play with space, leaving shift and the rest to the reader", () => {
+    expect(VIDEO_SEEK).toBe(1);
+    expect(videoKey("ArrowRight", false)).toEqual({ by: VIDEO_SEEK, pause: false });
+    expect(videoKey("ArrowLeft", false)).toEqual({ by: -VIDEO_SEEK, pause: false });
+    expect(videoKey(".", false)).toEqual({ by: VIDEO_FRAME, pause: true });
+    expect(videoKey(",", false)).toEqual({ by: -VIDEO_FRAME, pause: true });
     expect(videoKey(" ", false)).toBe("play");
+    expect(keyAction(",", false, "ltr")).toBeNull();
+    expect(keyAction(".", false, "ltr")).toBeNull();
     expect(videoKey("ArrowRight", true)).toBeNull();
     expect(videoKey(" ", true)).toBeNull();
     expect(videoKey("PageDown", false)).toBeNull();

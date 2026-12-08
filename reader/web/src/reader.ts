@@ -940,8 +940,9 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       if (step !== null) {
         event.preventDefault();
         if (step === "play") return void (focused.paused ? focused.play().catch(() => {}) : focused.pause());
+        if (step.pause) focused.pause();
         const end = Number.isFinite(focused.duration) ? focused.duration : Infinity;
-        return void (focused.currentTime = Math.min(end, Math.max(0, focused.currentTime + step)));
+        return void (focused.currentTime = Math.min(end, Math.max(0, focused.currentTime + step.by)));
       }
     }
     // a flash movie played with the keyboard keeps its keys while it has them
