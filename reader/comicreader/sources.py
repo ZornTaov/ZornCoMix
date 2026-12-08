@@ -11,6 +11,7 @@ import json
 import os
 import posixpath
 import threading
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -206,6 +207,12 @@ def read_folder(path):
             "format": FORMAT}
 
 
+#how long an archive is held open after its last read. windows will not replace or rename a file that is open,
+#so an archive held for a comic read an hour ago stopped the updater repacking it, an adoption renaming it, or
+#7-Zip saving into it, on the same machine as the reader. linux, where the containers run, never minded
+IDLE_SECONDS = 30.0
+
+
 class Sources:
     #every source the reader has read, by path, kept as current as their files
     def __init__(self, store, gone=None):
@@ -219,6 +226,11 @@ class Sources:
         #a few archives held open, so turning pages does not read a zip's whole directory for every one.
         #keyed by the reading they belong to, so an archive that has grown is opened afresh
         self.open = collections.OrderedDict()
+        #when each was last read, and the thread that lets go of those left alone (IDLE_SECONDS)
+        self.used = {}
+        self.idle = IDLE_SECONDS
+        self.clock = time.monotonic
+        self.sweeper = None
 
     def get(self, path, kind="archive"):
         held = self.known.get(path)
@@ -255,7 +267,7 @@ class Sources:
             for path in [path for path in self.known if path not in keep]:
                 del self.known[path]
             for handle in [handle for handle in self.open if handle[0] not in keep]:
-                self.open.pop(handle).close()
+                self.let_go(handle)
 
     def page(self, source, page):
         #the bytes of one page, and what kind of picture it is. a page that is not a picture is its stand-in
@@ -291,10 +303,36 @@ class Sources:
                 self.gone()
                 raise
         self.open[handle] = zf
+        self.used[handle] = self.clock()
         while len(self.open) > 8:
-            _, oldest = self.open.popitem(last=False)
-            oldest.close()
+            self.let_go(next(iter(self.open)))
+        if self.sweeper is None:
+            self.sweeper = threading.Thread(target=self.sweep, name="archives-idle", daemon=True)
+            self.sweeper.start()
         return zf
+
+    def let_go(self, handle):
+        #call under the lock
+        self.used.pop(handle, None)
+        self.open.pop(handle).close()
+
+    def close_idle(self):
+        #every archive not read for IDLE_SECONDS. the one being read stays open: each page turned, and each
+        #piece a playing video asks for, is a read
+        with self.lock:
+            now = self.clock()
+            for handle in [handle for handle, at in self.used.items() if now - at >= self.idle]:
+                self.let_go(handle)
+
+    def sweep(self):
+        #runs only while something is held open, and ends with the last of them: started again by the next
+        while True:
+            time.sleep(self.idle / 3)
+            self.close_idle()
+            with self.lock:
+                if not self.open:
+                    self.sweeper = None
+                    return
 
     def read_range(self, source, entry, start, end):
         #part of an entry, for a video being played out of an archive: a player asks for the piece it is
