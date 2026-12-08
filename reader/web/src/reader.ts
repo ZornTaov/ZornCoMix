@@ -3,7 +3,7 @@
 // changes, by page rather than by number, so it survives the comic growing or being renumbered.
 import { api, type Comic, type StandIn } from "./api";
 import { attachGestures } from "./gestures";
-import { bookmarkList, chapterOf, chapterTarget, enlarged, keyAction, type Bookmark, panRange, pinched, swipeTurns, tapAction, TRIAL_PAGES, trialKept, typedPage, viewOf, views, wanted, type Zoom, ZOOM_MAX, zigzag } from "./layout";
+import { bookmarkList, chapterOf, chapterTarget, enlarged, keyAction, type Bookmark, panRange, pinched, swipeTurns, tapAction, TRIAL_PAGES, trialKept, typedPage, videoKey, viewOf, views, wanted, type Zoom, ZOOM_MAX, zigzag } from "./layout";
 import { Strip } from "./strip";
 import { clean, merged, paddingKey, scopeOf, type Scope, type Settings, sidePadding } from "./settings";
 import { coverMessage, el, esc, refusal } from "./dom";
@@ -933,8 +933,19 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       return sheet.classList.add("hidden");
     }
     if ((event.target as HTMLElement).closest("input, select, textarea")) return;
+    const focused = (event.target as Element).closest?.(".embed") ?? document.activeElement?.closest(".embed");
+    // a video with the focus seeks and plays by key; any other key is the reader's, as on a picture page
+    if (focused instanceof HTMLVideoElement) {
+      const step = videoKey(event.key, event.shiftKey);
+      if (step !== null) {
+        event.preventDefault();
+        if (step === "play") return void (focused.paused ? focused.play().catch(() => {}) : focused.pause());
+        const end = Number.isFinite(focused.duration) ? focused.duration : Infinity;
+        return void (focused.currentTime = Math.min(end, Math.max(0, focused.currentTime + step)));
+      }
+    }
     // a flash movie played with the keyboard keeps its keys while it has them
-    if ((event.target as Element).closest?.(".embed") || document.activeElement?.closest(".embed")) return;
+    else if (focused) return;
     if (event.key === "f") return toggleFullscreen();
     const action = keyAction(event.key, event.shiftKey, settings.direction);
     if (!action) return;
