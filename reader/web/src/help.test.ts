@@ -15,7 +15,7 @@ describe("the help says what the keys do", () => {
   it("names every key the reader answers to, so a key added later cannot go unsaid", () => {
     const said = labels(helpSections("all", ltr));
     const keys = ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "]", "[", "PageDown", "PageUp", "Enter", "Backspace",
-                  " ", "Home", "End", "m", "Escape", "Tab", "q", "a"];
+                  " ", "Home", "End", "m", "g", "Escape", "Tab", "q", "a"];
     for (const key of keys) {
       if (keyAction(key, false, "ltr") !== null) expect(said, key).toContain(keyLabel(key));
     }

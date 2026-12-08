@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ManyInfo, Page } from "./api";
 import { addable, boxHtml, type InfoForm } from "./comicinfoform";
 import { changeOf, holding, shownKeys } from "./comicinfodialog";
-import { bookmarkList, chapterOf, chapterTarget, enlarged, keyAction, pageAt, panRange, pinched, placeStrip, stripLeft, stripTurn, swipeTurns, tapAction, trialKept, typedPage, viewOf, views, wanted, type Zoom, zigzag } from "./layout";
+import { around, bookmarkList, chapterOf, chapterTarget, enlarged, gotoStep, keyAction, pageAt, panRange, pinched, placeStrip, stripLeft, stripTurn, swipeTurns, tapAction, trialKept, typedPage, viewOf, views, wanted, type Zoom, zigzag } from "./layout";
 import { clean, merged, paddingKey, scopeOf, sidePadding } from "./settings";
 import { runLine, startingValues } from "./info";
 import { coverMessage, refusal } from "./dom";
@@ -114,6 +114,30 @@ describe("jumps", () => {
     expect(typedPage("999", 50)).toBe(49);
     expect(typedPage("", 50)).toBeNull();
     expect(typedPage("abc", 50)).toBeNull();
+  });
+
+  it("open the go-to-page box on g, either case", () => {
+    expect(keyAction("g", false, "ltr")).toBe("goto");
+    expect(keyAction("G", true, "rtl")).toBe("goto");
+  });
+
+  it("move the page chosen in the box by the number, whichever way the comic reads", () => {
+    expect(gotoStep("ArrowLeft", false)).toBe(-1);
+    expect(gotoStep("ArrowRight", false)).toBe(1);
+    expect(gotoStep("ArrowLeft", true)).toBe(-10);
+    expect(gotoStep("ArrowRight", true)).toBe(10);
+    expect(gotoStep("ArrowUp", false)).toBe(-10);
+    expect(gotoStep("ArrowDown", false)).toBe(10);
+    // typed into the box, not a step
+    expect(gotoStep("5", false)).toBeNull();
+    expect(gotoStep("Enter", false)).toBeNull();
+  });
+
+  it("show the pages around the one chosen, it in the middle, nothing past either end", () => {
+    expect(around(5, 50, 2)).toEqual([3, 4, 5, 6, 7]);
+    expect(around(0, 50, 2)).toEqual([null, null, 0, 1, 2]);
+    expect(around(49, 50, 2)).toEqual([47, 48, 49, null, null]);
+    expect(around(0, 1, 2)).toEqual([null, null, 0, null, null]);
   });
 });
 

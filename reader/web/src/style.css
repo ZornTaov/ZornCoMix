@@ -312,6 +312,40 @@ button {
 }
 .help-or { color: var(--muted); font-size: 12px; margin: 0 4px; }
 @media (max-width: 480px) { .help-row { grid-template-columns: 1fr; gap: 4px; } }
+/* the go-to-page box (gotodialog.ts): the page chosen big, and the pages around it in a row under it, it in
+   the middle. the big one keeps its height empty or not, so the box does not jump as pictures come */
+.dialog.goto { width: min(760px, 100%); }
+.goto-preview {
+  height: min(46dvh, 440px); display: flex; align-items: center; justify-content: center;
+  background: var(--bg); border-radius: 8px; overflow: hidden; margin-bottom: 8px;
+}
+.goto-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.goto-preview img:not([src]), .goto-preview img.failed { display: none; }
+.goto-strip { display: flex; gap: 6px; margin-bottom: 8px; }
+.goto-page {
+  flex: 1 1 0; min-width: 0; padding: 3px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: none; border: 2px solid transparent; border-radius: 8px; color: inherit; cursor: pointer;
+}
+.goto-page.chosen { border-color: var(--accent); }
+.goto-page.empty { visibility: hidden; }
+.goto-picture {
+  width: 100%; height: 84px; display: flex; align-items: center; justify-content: center;
+  background: var(--bg); border-radius: 4px; overflow: hidden;
+}
+.goto-picture img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.goto-picture img.failed { display: none; }
+.goto-number { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.goto-page.chosen .goto-number { color: var(--text); font-weight: 600; }
+/* the page the reader is on now, wherever the choice has gone */
+.goto-page.here .goto-number::before { content: "● "; color: var(--accent); }
+.goto-row input { width: 6em; }
+.goto-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goto-keys { font-size: 12px; margin: 4px 0 0; }
+.goto-buttons button[data-step] { min-width: 3.2em; font-variant-numeric: tabular-nums; }
+.goto-buttons .primary { margin-left: auto; min-width: 5em; }
+@media (max-width: 480px) { .goto-page.far { display: none; } }
+/* no keyboard to press them on */
+@media (pointer: coarse) { .goto-keys { display: none; } }
 .dialog.busy { cursor: progress; }
 .dialog.busy button { pointer-events: none; opacity: .6; }
 .dialog-top { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 12px; }

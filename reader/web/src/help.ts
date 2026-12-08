@@ -30,7 +30,7 @@ export type HowRead = Pick<Settings, "mode" | "direction" | "swapZones" | "zone"
 // how a key is written on its key: the name keyAction is handed, as it reads on a keyboard
 const LABELS: Record<string, string> = {
   ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓", " ": "Space", PageDown: "Page Down",
-  PageUp: "Page Up", Escape: "Esc", m: "M", f: "F",
+  PageUp: "Page Up", Escape: "Esc", m: "M", f: "F", g: "G",
 };
 export function keyLabel(key: string): string {
   return LABELS[key] ?? key;
@@ -102,6 +102,9 @@ function readerKeys(how: HowRead): Entry[] {
     { keys: [["["]], does: "Start of this chapter - from there, the chapter before" },
     { keys: [["Home"]], does: "First page" },
     { keys: [["End"]], does: "Last page" },
+    // the arrows in the box keep to the number, not the reading direction (layout.ts gotoStep)
+    { keys: [["G"]], does: "Go to a page: type its number, or ← → for one page and ↑ ↓ or Shift with ← → for ten, "
+      + "the pages around it shown as you go - Enter to go there, Esc to stay" },
     { keys: [["↓"], ["↑"]],
       does: scrolling ? "Scroll a little, gliding while held" : "Move a page taller than the screen, or a zoomed one, a little" },
     { keys: [["M"]], does: "Show or hide the menu" },
