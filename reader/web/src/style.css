@@ -187,7 +187,10 @@ button {
 .embed-flash > * { width: 100%; height: 100%; }
 /* a player fills its page's place exactly, which was the right shape before it arrived */
 .strip-page .embed { width: 100%; height: 100%; }
-/* a seeking video's last frame, held over it while the engine has cleared it (media.ts holdWhileSeeking) */
+/* a seeking video's last frame, held behind it - first in the page, under the whole reader - to show through
+   while the engine has cleared it (media.ts holdWhileSeeking); so the video's own background is clear, and its
+   bars are the page's black behind */
+.embed-video { background: transparent; }
 .video-still { position: fixed; pointer-events: none; object-fit: contain; }
 /* the buttons for a stand-in that would not play ride on its page: a spread's picture is wrapped in a box to
    hold them, which takes the picture's place in the row and stretches it as the row did */
