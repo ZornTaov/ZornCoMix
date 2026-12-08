@@ -1,0 +1,465 @@
+#python -m comicreader.window: the reader as an app of its own, in a window of the system's web engine
+#(pywebview: WebView2 on Windows, WebKitGTK on Linux), so no browser is bundled. local mode runs the server
+#here on 127.0.0.1 at a free port - never reachable from the network, so it needs no password - and opens the
+#window on it; remote mode only opens the window, on a reader running elsewhere. the page is always served
+#over http, never loaded from disk: YouTube refuses embeds from a page without a normal origin.
+#
+#pywebview is imported only when a window is made, so the server half and the settings run without it, and
+#the container image never needs it (requirements-desktop.txt)
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+
+from comicreader.config import Config
+
+APP = "ZornCoMix Reader"
+#what the window paints before the page has: the reader's dark ground, so a dark theme opens without a flash
+BACKGROUND = "#141312"
+
+
+def settings_folder():
+    if os.name == "nt":
+        return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP)
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "zcm-reader")
+
+
+#the reader's own data - its database and thumbnails - kept apart from the settings: on Windows the settings
+#roam with the profile, and a few hundred megabytes of thumbnails should not
+def data_folder():
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), APP)
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "zcm-reader")
+
+
+DEFAULTS = {
+    #"local" (a library on this machine, served here) or "remote" (a reader running elsewhere); empty until chosen
+    "mode": "",
+    "library": "",
+    "remote": "",
+    #empty is data_folder()
+    "data": "",
+    #a native flash player to give flash files to, for a web engine that cannot run Ruffle (32-bit WebKit).
+    #empty keeps Ruffle in the page
+    "flash_player": "",
+    "width": 1200,
+    "height": 800,
+    "maximized": False,
+}
+
+
+def settings_path(folder=None):
+    return os.path.join(folder or settings_folder(), "settings.json")
+
+
+def load_settings(folder=None):
+    settings = dict(DEFAULTS)
+    try:
+        with open(settings_path(folder), encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except FileNotFoundError:
+        return settings
+    except (OSError, ValueError) as error:
+        #a damaged file is not thrown away: the settings page opens, and saving it writes a good one over it
+        print("{0}: {1} could not be read ({2}); choose the library again".format(APP, settings_path(folder), error),
+              flush=True)
+        return settings
+    if isinstance(saved, dict):
+        settings.update({key: value for key, value in saved.items() if key in DEFAULTS})
+    return settings
+
+
+def save_settings(settings, folder=None):
+    path = settings_path(folder)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    #written aside and moved into place, so a crash while saving leaves the old settings, not half of new ones
+    with open(path + ".writing", "w", encoding="utf-8") as handle:
+        json.dump({key: settings.get(key, DEFAULTS[key]) for key in DEFAULTS}, handle, indent=2)
+    os.replace(path + ".writing", path)
+
+
+#what is wrong with a choice, said so the settings page can show it, or None when it can be opened
+def problem(settings):
+    if settings.get("mode") == "local":
+        library = settings.get("library") or ""
+        if not library:
+            return "Choose the library folder."
+        if not os.path.isdir(library):
+            return "There is no folder {0}.".format(library)
+        return None
+    if settings.get("mode") == "remote":
+        parts = urllib.parse.urlsplit(settings.get("remote") or "")
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            return "Type the reader's address, starting http:// or https://"
+        return None
+    return "Choose a library on this computer or a reader's address."
+
+
+def reader_config(settings):
+    config = Config()
+    config.library = settings["library"]
+    config.data = settings.get("data") or data_folder()
+    os.makedirs(config.data, exist_ok=True)
+    return config
+
+
+#the server on its own thread, given back once it listens, with the port it was given. port 0 is any free port:
+#it can never clash with a reader container on the same machine
+def start_server(config, host="127.0.0.1", port=0, scan_in_background=True):
+    import uvicorn
+
+    from comicreader.app import create_app
+
+    server = uvicorn.Server(uvicorn.Config(create_app(config, scan_in_background=scan_in_background),
+                                           host=host, port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, name="reader-server", daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 30
+    while not server.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            server.should_exit = True
+            raise RuntimeError("The reader's server did not start on {0}:{1}; see the lines above".format(host, port))
+        time.sleep(0.05)
+    return server, server.servers[0].sockets[0].getsockname()[1]
+
+
+#flash handed on. "Open flash file" in the app opens the reader's #/flash/<comic>/<page> page in a new window;
+#a reader that has it says the file's own address as ?swf=, and an older one is worked out from the page,
+#counted from 1 in the address and from 0 in the api's
+FLASH_ROUTE = re.compile(r"^/flash/([^/?]+)/(\d+)(?:\?(.*))?$")
+
+
+def swf_address(uri):
+    parts = urllib.parse.urlsplit(uri)
+    found = FLASH_ROUTE.match(parts.fragment)
+    if not found:
+        return None
+    said = urllib.parse.parse_qs(found.group(3) or "").get("swf")
+    if said:
+        return said[0]
+    page = int(found.group(2))
+    if page < 1:
+        return None
+    return "{0}://{1}/api/comics/{2}/pages/{3}/original".format(parts.scheme, parts.netloc, found.group(1), page - 1)
+
+
+#whether an address is served as flash. the reader answers only GET (HEAD is a 404), so this asks for the first
+#byte and reads just the headers
+def is_flash(uri):
+    try:
+        request = urllib.request.Request(uri, headers={"Range": "bytes=0-0"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return "shockwave-flash" in response.headers.get("Content-Type", "")
+    except (OSError, ValueError):
+        return False
+
+
+#an address a page opened in a new window: flash to the native player when one is set, the rest to the system
+#browser. it asks the server first, so it runs off the window's thread
+def open_elsewhere(uri, player, log_folder):
+    swf = swf_address(uri) if player and os.path.isfile(player) else None
+    if swf and is_flash(swf):
+        print("{0}: flash -> {1} {2}".format(APP, player, swf), flush=True)
+        os.makedirs(log_folder, exist_ok=True)
+        with open(os.path.join(log_folder, "flash-player.log"), "a") as log:
+            detach = {"start_new_session": True} if os.name != "nt" else {}
+            subprocess.Popen([player, swf], stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **detach)
+        return
+    print("{0}: opened in the browser: {1}".format(APP, uri), flush=True)
+    webbrowser.open(uri, 2, True)
+
+
+#what WebKitGTK needs on Linux, set before GTK loads, each only when not set already so a launcher can say otherwise
+def linux_environment(environ=None):
+    environ = os.environ if environ is None else environ
+    if not sys.platform.startswith("linux"):
+        return
+    #a session whose accessibility bus stops answering made libatk-bridge segfault the window a few seconds in
+    environ.setdefault("NO_AT_BRIDGE", "1")
+    #the RK3288's hardware H.264 decoder is picked first and fails ("not-negotiated"); software decoding plays
+    environ.setdefault("GST_PLUGIN_FEATURE_RANK", "v4l2slh264dec:NONE")
+    #with no locale at all WebKit says its language is "C", which ruffle.js rejects as a language tag and stops
+    if not environ.get("LANG") and not environ.get("LC_ALL"):
+        environ["LANG"] = "en_US.UTF-8"
+
+
+#Ctrl+, on any page the window loads opens the app's settings. added from here, so the reader's page is the same
+#in the app as in a browser. once per page: a page that is loaded again is a new page
+KEY_SCRIPT = """
+if (!window.__zcmSettingsKey) {
+  window.__zcmSettingsKey = true;
+  window.addEventListener("keydown", function (event) {
+    if (event.ctrlKey && event.key === ",") {
+      event.preventDefault();
+      if (window.pywebview && window.pywebview.api) window.pywebview.api.open_settings();
+    }
+  }, true);
+}
+"""
+
+SETTINGS_PAGE = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>ZornCoMix Reader</title><style>
+body { font: 15px/1.5 system-ui, sans-serif; background: #141312; color: #e8e4df; margin: 0; padding: 2em; }
+main { max-width: 40em; margin: 0 auto; }
+h1 { font-size: 1.4em; font-weight: 600; }
+fieldset { border: 1px solid #3a3633; border-radius: 6px; margin: 0 0 1em; padding: .8em 1em; }
+legend { padding: 0 .3em; }
+label { display: block; margin: .3em 0; }
+.row { display: flex; gap: .5em; }
+input[type=text] { flex: 1; font: inherit; background: #1f1d1b; color: inherit; border: 1px solid #4a4541;
+                   border-radius: 4px; padding: .3em .5em; }
+button { font: inherit; background: #2d2a27; color: inherit; border: 1px solid #4a4541; border-radius: 4px;
+         padding: .3em .9em; cursor: pointer; }
+button.go { background: #c8873a; color: #141312; border-color: #c8873a; font-weight: 600; }
+.note { color: #a59d95; font-size: .9em; }
+#problem { color: #e88a7a; min-height: 1.5em; }
+</style></head><body><main>
+<h1>ZornCoMix Reader</h1>
+<fieldset><legend><label><input type="radio" name="mode" value="local"> A library on this computer</label></legend>
+  <div class="row"><input type="text" id="library" placeholder="The folder holding Uncompressed, or any folder of archives">
+  <button onclick="pick('library', 'folder')">Browse…</button></div>
+  <p class="note">The reader keeps its place and thumbnails in its own folder, not in the library.</p>
+</fieldset>
+<fieldset><legend><label><input type="radio" name="mode" value="remote"> A reader running elsewhere</label></legend>
+  <div class="row"><input type="text" id="remote" placeholder="http://my-nas:8082/"></div>
+</fieldset>
+<fieldset><legend>Flash player (optional)</legend>
+  <div class="row"><input type="text" id="flash_player" placeholder="Empty: flash plays in the page">
+  <button onclick="pick('flash_player', 'file')">Browse…</button></div>
+  <p class="note">Only for a computer whose web engine cannot play flash: a native Ruffle player opens flash files instead.</p>
+</fieldset>
+<p id="problem"></p>
+<button class="go" onclick="save()">Open the reader</button>
+<span class="note">&nbsp; Ctrl+, comes back here.</span>
+</main><script>
+function field(name) { return document.getElementById(name); }
+function chosen() { var on = document.querySelector("input[name=mode]:checked"); return on ? on.value : ""; }
+async function pick(name, kind) {
+  var path = await window.pywebview.api.pick(kind);
+  if (path) {
+    field(name).value = path;
+    if (name === "library") document.querySelector("input[value=local]").checked = true;
+  }
+}
+async function save() {
+  field("problem").textContent = "";
+  var said = await window.pywebview.api.save({ mode: chosen(), library: field("library").value.trim(),
+    remote: field("remote").value.trim(), flash_player: field("flash_player").value.trim() });
+  if (said) field("problem").textContent = said;
+}
+for (const name of ["library", "remote"])
+  field(name).addEventListener("input", function () { document.querySelector("input[value=" + (name === "library" ? "local" : "remote") + "]").checked = true; });
+window.addEventListener("pywebviewready", async function () {
+  var now = await window.pywebview.api.current();
+  for (const name of ["library", "remote", "flash_player"]) field(name).value = now[name] || "";
+  if (now.mode) document.querySelector("input[value=" + now.mode + "]").checked = true;
+  if (now.problem) field("problem").textContent = now.problem;
+});
+</script></body></html>
+"""
+
+
+class App:
+    #what the settings page calls (pywebview's js_api: each public method, called on a thread of its own). the
+    #window and the server are kept in names starting with _, which pywebview does not hand to the page
+    def __init__(self, settings, folder=None):
+        self._settings = settings
+        self._folder = folder
+        self._window = None
+        self._server = None
+        self._served = None
+        self._port = None
+
+    def current(self):
+        shown = {key: self._settings.get(key, "") for key in ("mode", "library", "remote", "flash_player")}
+        shown["problem"] = problem(self._settings) if self._settings.get("mode") else None
+        return shown
+
+    def pick(self, kind):
+        import webview
+
+        dialog = webview.FileDialog.FOLDER if kind == "folder" else webview.FileDialog.OPEN
+        picked = self._window.create_file_dialog(dialog)
+        return picked[0] if picked else None
+
+    def save(self, choice):
+        changed = dict(self._settings)
+        changed.update({key: str(choice.get(key) or "") for key in ("mode", "library", "remote", "flash_player")
+                        if isinstance(choice, dict)})
+        said = problem(changed)
+        if said is None and changed["flash_player"] and not os.path.isfile(changed["flash_player"]):
+            said = "There is no file {0}.".format(changed["flash_player"])
+        if said:
+            return said
+        self._settings.update(changed)
+        save_settings(self._settings, self._folder)
+        try:
+            self._window.load_url(self.address())
+        except RuntimeError as error:
+            return str(error)
+        return None
+
+    def open_settings(self):
+        self._window.load_html(SETTINGS_PAGE)
+
+    #the address to open for the settings as they are: a remote reader's own, or the local server's, started
+    #(or started again, for another library) as needed
+    def address(self):
+        if self._settings["mode"] == "remote":
+            return self._settings["remote"]
+        wanted = (self._settings["library"], self._settings.get("data") or "")
+        if self._server is None or self._served != wanted:
+            self.stop()
+            self._server, port = start_server(reader_config(self._settings))
+            self._served = wanted
+            self._port = port
+            print("{0}: library {1} on http://127.0.0.1:{2}/".format(APP, self._settings["library"], port), flush=True)
+        return "http://127.0.0.1:{0}/".format(self._port)
+
+    def stop(self):
+        if self._server is not None:
+            self._server.should_exit = True
+            self._server = None
+
+
+def hook_gtk(window, settings):
+    #WebKitGTK only. pywebview sends clicked target=_blank links to the system browser, but a script's
+    #window.open comes through WebKit's "create" signal, which it leaves unconnected, so the reader's "Open link"
+    #and "Open flash file" did nothing. and WebKitGTK has no back/forward keys of its own, as browsers add.
+    #pywebview's "shown" handlers run off the GTK thread, so this connects on it
+    try:
+        from gi.repository import Gdk, GLib
+        from webview.platforms.gtk import BrowserView
+    except ImportError:
+        return
+
+    def opened(view, action):
+        uri = action.get_request().get_uri()
+        threading.Thread(target=open_elsewhere, args=(uri, settings.get("flash_player"),
+                                                      settings.get("data") or data_folder()), daemon=True).start()
+        #no view of its own: WebKit makes no window
+        return None
+
+    def history(gtk_window, event, view):
+        mods = event.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
+        alt = mods == Gdk.ModifierType.MOD1_MASK
+        if event.keyval == Gdk.KEY_Back or (alt and event.keyval == Gdk.KEY_Left):
+            if view.can_go_back():
+                view.go_back()
+            return True
+        if event.keyval == Gdk.KEY_Forward or (alt and event.keyval == Gdk.KEY_Right):
+            if view.can_go_forward():
+                view.go_forward()
+            return True
+        return False
+
+    def connect():
+        browser = BrowserView.instances[window.uid]
+        browser.webview.connect("create", opened)
+        #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
+        browser.window.connect("key-press-event", history, browser.webview)
+        return False
+
+    GLib.idle_add(connect)
+
+
+def run_window(settings, folder=None, show_settings=False):
+    linux_environment()
+    import webview
+
+    app = App(settings, folder)
+    first = SETTINGS_PAGE if show_settings or problem(settings) else None
+    url = None
+    if first is None:
+        try:
+            url = app.address()
+        except RuntimeError as error:
+            print("{0}: {1}".format(APP, error), flush=True)
+            first = SETTINGS_PAGE
+    window = webview.create_window(APP, url=url, html=first, js_api=app, width=settings["width"],
+                                   height=settings["height"], maximized=settings["maximized"],
+                                   background_color=BACKGROUND)
+    app._window = window
+
+    def loaded():
+        window.evaluate_js(KEY_SCRIPT)
+
+    def maximized():
+        settings["maximized"] = True
+
+    def restored():
+        settings["maximized"] = False
+
+    def resized(width, height):
+        if not settings["maximized"]:
+            settings["width"], settings["height"] = width, height
+
+    def closing():
+        save_settings(settings, folder)
+
+    window.events.loaded += loaded
+    window.events.maximized += maximized
+    window.events.restored += restored
+    window.events.resized += resized
+    window.events.closing += closing
+    window.events.shown += lambda: hook_gtk(window, settings)
+    #not private: the reader keeps its theme in the page's localStorage, and the HTTP cache spares the server
+    #thumbnails it has already sent. kept beside the reader's own data
+    storage = os.path.join(settings.get("data") or data_folder(), "webview")
+    os.makedirs(storage, exist_ok=True)
+    webview.start(private_mode=False, storage_path=storage)
+    app.stop()
+
+
+def run_server(settings, port):
+    #--no-window: the server alone, for a browser on this machine to open (ChromeOS's Chrome on a Crostini
+    #library: Crostini forwards localhost ports). still only on 127.0.0.1
+    said = problem(dict(settings, mode="local"))
+    if said:
+        print("{0}: {1} Run once without --no-window to choose it, or pass --library.".format(APP, said), flush=True)
+        return 2
+    import uvicorn
+
+    from comicreader.app import create_app
+
+    print("{0} on http://127.0.0.1:{1}/: library {2}".format(APP, port, settings["library"]), flush=True)
+    uvicorn.run(create_app(reader_config(settings)), host="127.0.0.1", port=port, log_level="warning")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m comicreader.window",
+                                     description="The ZornCoMix Reader in a window of its own.")
+    parser.add_argument("--settings", action="store_true", help="open the settings first (also Ctrl+, in the window)")
+    parser.add_argument("--library", help="read this library folder here, and remember it")
+    parser.add_argument("--remote", help="open the reader at this address, and remember it")
+    parser.add_argument("--no-window", action="store_true", help="run only the server, on 127.0.0.1")
+    parser.add_argument("--port", type=int, default=8082, help="the server's port with --no-window (default 8082)")
+    args = parser.parse_args(argv)
+    if args.library and args.remote:
+        parser.error("give --library or --remote, not both")
+    settings = load_settings()
+    if args.library:
+        settings.update(mode="local", library=os.path.abspath(args.library))
+    elif args.remote:
+        settings.update(mode="remote", remote=args.remote)
+    if args.library or args.remote:
+        said = problem(settings)
+        if said:
+            parser.error(said)
+        save_settings(settings)
+    if args.no_window:
+        return run_server(settings, args.port)
+    run_window(settings, show_settings=args.settings)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
