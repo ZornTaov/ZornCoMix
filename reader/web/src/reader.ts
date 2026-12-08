@@ -176,6 +176,9 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
 
   function renderStrip() {
     stage.hidden = true;
+    // and emptied: a video or YouTube player left in the one-page view plays on out of sight, sound and all.
+    // its pictures are the strip's to place now; the one-page view puts its pages back when it is drawn again
+    spread.replaceChildren();
     strip.hidden = false;
     applyLook();
     if (!scrolling) {

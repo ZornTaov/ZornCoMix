@@ -52,6 +52,9 @@ button {
   cursor: pointer;
 }
 .hidden { display: none !important; }
+/* the attribute too: a rule giving an element its display (.stage's flex) outranks the browser's own [hidden],
+   which left the one-page view drawn under the scrolled strip, showing through wherever the strip was clear */
+[hidden] { display: none !important; }
 .empty { padding: 32px 16px; color: var(--muted); text-align: center; }
 
 /* the library */
