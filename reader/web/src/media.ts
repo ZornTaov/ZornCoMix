@@ -170,29 +170,57 @@ function watchPlayer(frame: HTMLIFrameElement, embed: string): Embed {
 }
 
 // WebKitGTK clears a video while it seeks, on a slow machine for a moment each time - every press of a seeking
-// key. the frame showing as a seek begins is kept as the video's own background, under its picture and fitted
-// as it is, so a cleared video shows the frame it was on rather than nothing. taken only from a frame that has
-// settled: one taken mid-seek, a quick second press, would be the blank itself. an engine that never clears
-// the video never shows it
+// key. the last frame it settled on is held over it on a canvas until the new one is up. a canvas, not the
+// video's background: a picture set as a background is decoded first, and on that machine the video cleared
+// before it was - a tap showed the bare background, a held key a frame from some seeks back. the canvas is
+// fixed over the video's place on screen, so it covers it however the video is laid out (a spread, zoomed, a
+// strip), and lets presses through. an engine that never clears the video shows the same frame under it
 function holdWhileSeeking(video: HTMLVideoElement) {
   const still = document.createElement("canvas");
-  let settled = true;
-  video.style.backgroundPosition = "center";
-  video.style.backgroundRepeat = "no-repeat";
-  video.style.backgroundSize = "contain";
-  video.addEventListener("seeking", () => {
-    if (!settled || !video.videoWidth) return;
-    settled = false;
-    still.width = video.videoWidth;
-    still.height = video.videoHeight;
+  still.className = "video-still";
+  let held = false;
+  // the frame the video shows now. at a seek's start that is still the last settled one: the engine clears it
+  // only after
+  const grab = () => {
+    if (!video.videoWidth) return;
     try {
+      if (still.width !== video.videoWidth) still.width = video.videoWidth;
+      if (still.height !== video.videoHeight) still.height = video.videoHeight;
       still.getContext("2d")?.drawImage(video, 0, 0);
-      video.style.backgroundImage = `url(${still.toDataURL("image/jpeg", 0.85)})`;
+      held = true;
     } catch {
-      // a frame the engine will not hand over: it blanks as before
+      // a frame the engine will not hand over: it clears as before
+      held = false;
     }
+  };
+  video.addEventListener("seeking", () => {
+    // a press while the last seek is still under way keeps the frame already held
+    if (still.isConnected) return;
+    grab();
+    if (!held || !video.isConnected) return;
+    const at = video.getBoundingClientRect();
+    still.style.left = `${at.left}px`;
+    still.style.top = `${at.top}px`;
+    still.style.width = `${at.width}px`;
+    still.style.height = `${at.height}px`;
+    document.body.append(still);
   });
-  video.addEventListener("seeked", () => { settled = true; });
+  // taken away once the new frame is drawn: when the engine says a frame has been shown, or soon after the seek
+  // in one that does not say
+  video.addEventListener("seeked", () => {
+    // the new frame is already there to copy at a seek's end: a key held down, one seek after another, shows
+    // each in turn rather than the frame from before the first
+    if (still.isConnected) grab();
+    let done = false;
+    const lift = () => {
+      if (done) return;
+      done = true;
+      if (video.seeking && video.isConnected) return;
+      still.remove();
+    };
+    if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(() => requestAnimationFrame(lift));
+    window.setTimeout(lift, 400);
+  });
 }
 
 // the element to show in the page's place, or null to keep the stand-in picture
