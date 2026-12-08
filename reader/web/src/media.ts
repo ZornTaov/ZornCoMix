@@ -182,6 +182,14 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
     video.controls = true;
     video.playsInline = true;
     video.preload = "metadata";
+    // a video pressed takes the keys (reader.ts: the arrows seek it). WebKit does not focus a video when it is
+    // clicked, as Chrome does: it focuses the nearest thing it can instead - in the scrolled view the strip,
+    // whose arrows then turned the page, until a few more clicks happened to land on the video's own controls.
+    // focusable, and focused by hand, it is the same in every engine
+    video.tabIndex = -1;
+    const take = () => { if (document.activeElement !== video) video.focus({ preventScroll: true }); };
+    video.addEventListener("pointerdown", take);
+    video.addEventListener("click", take);
     return { element: video, start: outcome.start };
   }
   if (found.kind === "link" && found.address) {
