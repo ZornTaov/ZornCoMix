@@ -9,6 +9,7 @@ import { clean, merged, paddingKey, scopeOf, type Scope, type Settings, sidePadd
 import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { embedFor } from "./media";
+import { closeGoto, openGoto } from "./gotodialog";
 
 const CACHE = 24;
 
@@ -328,6 +329,18 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     go(shown[view][0] + pages);
   }
 
+  // the go-to-page box, by g or by the menu's button for a reader with no keyboard: from the first page on
+  // screen, as the other jumps are counted. by the button its number is not focused (gotodialog.ts openGoto)
+  function openGotoBox(typing = true) {
+    openGoto({
+      count: comic.pages.length,
+      at: shown[view][0],
+      url: (n) => api.pageUrl(comic.id, n, comic.pages[n].v),
+      where: (n) => bookmarks[chapterOf(bookmarks.map((mark) => mark.start), n)]?.title ?? "",
+      go,
+    }, typing);
+  }
+
   function jumpChapter(forward: boolean) {
     const target = chapterTarget(starts, shown[view][0], forward);
     if (target === null) return onward(forward, true);
@@ -491,6 +504,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
         <div class="buttons">
           <button data-act="help" title="Keys and gestures (?)" aria-label="Keys and gestures">?</button>
           <label class="where">Page <input type="text" inputmode="numeric" data-act="page" aria-label="Go to page"> / ${comic.pages.length}</label>
+          <button data-act="goto" title="Go to a page, seeing it first (G)" aria-label="Go to a page">Go to…</button>
           <button data-act="mode"></button>
           <button data-act="direction"></button>
           <button data-act="fit"></button>
@@ -532,6 +546,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       ahead: () => jumpBy(10),
       previousChapter: () => jumpChapter(false),
       nextChapter: () => jumpChapter(true),
+      goto: () => openGotoBox(false),
     };
     for (const [act, jump] of Object.entries(jumps)) {
       menu.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!.onclick = jump;
@@ -929,6 +944,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     if (action === "last") return go(comic.pages.length - 1);
     if (action === "ahead" || action === "behind") return jumpBy(action === "ahead" ? 10 : -10);
     if (action === "nextChapter" || action === "previousChapter") return jumpChapter(action === "nextChapter");
+    if (action === "goto") return openGotoBox();
     if (action === "up" || action === "down") return nudge(action === "down" ? 1 : -1);
     turn(action === "forward");
   };
@@ -1086,6 +1102,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     detachStrip();
     clearStrip();
     window.removeEventListener("keydown", keys);
+    closeGoto();
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", closing);
     portrait.removeEventListener("change", turned);

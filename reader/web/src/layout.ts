@@ -51,7 +51,8 @@ export function tapAction(x: number, width: number, settings: Pick<Settings, "zo
 // else - space, page down, a page-turner's buttons - always goes forward
 // up and down are for moving the page a little, to put it just where it reads best: never a turn. shift
 // with an arrow skips ahead or back by ten, the same way round as the arrow alone
-export type KeyAction = Action | "first" | "last" | "up" | "down" | "ahead" | "behind" | "nextChapter" | "previousChapter";
+export type KeyAction = Action | "first" | "last" | "up" | "down" | "ahead" | "behind" | "nextChapter" | "previousChapter"
+  | "goto";
 export function keyAction(key: string, shift: boolean, direction: "ltr" | "rtl"): KeyAction | null {
   switch (key) {
     case "ArrowRight": return direction === "rtl" ? (shift ? "behind" : "back") : (shift ? "ahead" : "forward");
@@ -66,6 +67,7 @@ export function keyAction(key: string, shift: boolean, direction: "ltr" | "rtl")
     case "Home": return "first";
     case "End": return "last";
     case "m": case "Escape": return "menu";
+    case "g": case "G": return "goto";
     default: return null;
   }
 }
@@ -290,4 +292,26 @@ export function typedPage(text: string, count: number): number | null {
   const n = Number.parseInt(text.trim(), 10);
   if (!Number.isFinite(n) || count < 1) return null;
   return Math.max(0, Math.min(count - 1, n - 1));
+}
+
+// how far a key moves the page chosen in the go-to-page box. it is a number being picked, not a page being
+// turned, so the arrows keep to the number whichever way the comic reads: left is one less, right one more,
+// up ten less and down ten more, as shift with left or right is. null for a key that is typed into the box
+export function gotoStep(key: string, shift: boolean): number | null {
+  switch (key) {
+    case "ArrowLeft": return shift ? -10 : -1;
+    case "ArrowRight": return shift ? 10 : 1;
+    case "ArrowUp": return -10;
+    case "ArrowDown": return 10;
+    default: return null;
+  }
+}
+
+// the pages a strip of small pictures shows around the one chosen, that one always in the middle: null for a
+// place past either end of the comic, so the middle does not slide off it at the first or the last page.
+// only these are drawn, however long the comic
+export function around(at: number, count: number, side: number): (number | null)[] {
+  const out: (number | null)[] = [];
+  for (let n = at - side; n <= at + side; n++) out.push(n >= 0 && n < count ? n : null);
+  return out;
 }
