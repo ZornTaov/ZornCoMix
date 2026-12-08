@@ -8,7 +8,7 @@ import { Strip } from "./strip";
 import { clean, merged, paddingKey, scopeOf, type Scope, type Settings, sidePadding } from "./settings";
 import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
-import { embedFor } from "./media";
+import { embedFor, flashAlone } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
 
 const CACHE = 24;
@@ -428,7 +428,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     button(left.kind === "link" ? "Open link" : left.kind === "video" ? "Play video" : "Open flash file", () => {
       if (left.kind === "video" && left.url) playVideo(left.url);
       else if (left.kind === "link" && left.address) window.open(left.address, "_blank", "noopener");
-      else if (alone) window.open(`${location.origin}${location.pathname}#/flash/${comic.id}/${n + 1}`, "_blank", "noopener");
+      else if (alone && left.url) window.open(flashAlone(location.href, comic.id, n, left.url), "_blank", "noopener");
       else if (left.url) window.open(left.url, "_blank", "noopener");
     });
     host.append(row);
