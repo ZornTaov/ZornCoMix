@@ -1,0 +1,138 @@
+#the app's entry point without its window: the settings it keeps, what it opens for them, the server it starts
+#for a local library (on 127.0.0.1 only), and where it sends a flash file. pywebview is never imported here -
+#the container image does not have it, and the server half must not need it
+import json
+import os
+import sys
+import urllib.request
+from urllib.parse import quote
+
+import pytest
+
+from comicreader import window
+
+
+@pytest.fixture
+def folder(tmp_path):
+    return str(tmp_path / "settings")
+
+
+def test_settings_start_empty_and_come_back_as_saved(folder, library):
+    settings = window.load_settings(folder)
+    assert settings == window.DEFAULTS
+    settings.update(mode="local", library=str(library), width=900)
+    window.save_settings(settings, folder)
+    assert window.load_settings(folder) == settings
+
+
+def test_damaged_or_foreign_settings_open_the_settings_page_rather_than_failing(folder, tmp_path):
+    (tmp_path / "settings").mkdir()
+    path = tmp_path / "settings" / "settings.json"
+    path.write_text("{ not json")
+    assert window.load_settings(folder) == window.DEFAULTS
+    path.write_text(json.dumps({"mode": "remote", "remote": "http://example.com:8082/", "something": 1}))
+    loaded = window.load_settings(folder)
+    assert loaded["remote"] == "http://example.com:8082/" and "something" not in loaded
+
+
+def test_what_is_wrong_with_a_choice_is_said(library, tmp_path):
+    assert window.problem({"mode": ""}) is not None
+    assert window.problem({"mode": "local", "library": ""}) == "Choose the library folder."
+    assert "no folder" in window.problem({"mode": "local", "library": str(tmp_path / "missing")})
+    assert window.problem({"mode": "local", "library": str(library)}) is None
+    assert window.problem({"mode": "remote", "remote": "my-nas:8082"}) is not None
+    assert window.problem({"mode": "remote", "remote": "http://example.com:8082/"}) is None
+
+
+def test_the_local_server_listens_only_on_this_machine_at_a_free_port(library, tmp_path):
+    settings = dict(window.DEFAULTS, mode="local", library=str(library), data=str(tmp_path / "data"))
+    server, port = window.start_server(window.reader_config(settings), scan_in_background=False)
+    try:
+        assert port > 0
+        assert server.servers[0].sockets[0].getsockname()[0] == "127.0.0.1"
+        with urllib.request.urlopen("http://127.0.0.1:{0}/api/health".format(port), timeout=10) as answer:
+            assert json.load(answer)["comics"] == 0
+    finally:
+        server.should_exit = True
+
+
+def test_a_library_or_address_given_at_launch_is_for_that_window_only(folder, library):
+    saved = dict(window.DEFAULTS, mode="remote", remote="http://example.com:8082/", width=900)
+    window.save_settings(saved, folder)
+    settings, title = window.launched(window.load_settings(folder), address="http://127.0.0.1:8082/")
+    assert settings["remote"] == "http://127.0.0.1:8082/"
+    assert title == "ZornCoMix Reader - http://127.0.0.1:8082/"
+    settings, title = window.launched(window.load_settings(folder), library=str(library))
+    assert settings["mode"] == "local" and title.endswith(str(library))
+    #closed, the test window keeps its size and nothing else
+    settings.update(width=640, maximized=True)
+    window.save_size(settings, folder)
+    assert window.load_settings(folder) == dict(saved, width=640, maximized=True)
+    assert window.launched(saved) == (saved, "ZornCoMix Reader")
+
+
+def test_each_library_keeps_its_own_data(library, tmp_path):
+    other = tmp_path / "other"
+    one = window.library_data({"library": str(library)})
+    assert one == window.library_data({"library": str(library) + os.sep})
+    assert one != window.library_data({"library": str(other)})
+    assert window.library_data({"library": str(library), "data": str(tmp_path / "mine")}) == str(tmp_path / "mine")
+
+
+def test_a_remote_reader_starts_no_server(folder):
+    app = window.App(dict(window.DEFAULTS, mode="remote", remote="http://example.com:8082/"), folder)
+    assert app.address() == "http://example.com:8082/"
+    assert app._server is None
+
+
+def test_the_settings_page_saves_a_good_choice_and_is_told_where_to_go(folder):
+    #the page goes there itself: a window moved on from python left the call's answer with no page to take it
+    app = window.App(dict(window.DEFAULTS), folder)
+    assert "problem" in app.save({"mode": "remote", "remote": "nowhere"})
+    assert window.load_settings(folder)["mode"] == ""
+    said = app.save({"mode": "remote", "remote": "http://example.com:8082/", "flash_player": ""})
+    assert said == {"open": "http://example.com:8082/"}
+    assert window.load_settings(folder)["remote"] == "http://example.com:8082/"
+
+
+def test_a_flash_player_that_is_not_there_is_refused(folder, tmp_path):
+    app = window.App(dict(window.DEFAULTS), folder)
+    said = app.save({"mode": "remote", "remote": "http://example.com/", "flash_player": str(tmp_path / "ruffle")})
+    assert "no file" in said["problem"] and window.load_settings(folder)["mode"] == ""
+
+
+def test_a_flash_page_gives_its_file_from_what_it_says_or_from_its_page_number():
+    swf = "http://127.0.0.1:8082/api/comics/ab12/pages/4/original"
+    assert window.swf_address("http://127.0.0.1:8082/#/flash/ab12/5?swf=" + quote(swf, safe="")) == swf
+    #a reader from before ?swf=: page 5 in the address is page 4 in the api
+    assert window.swf_address("http://127.0.0.1:8082/#/flash/ab12/5") == swf
+    assert window.swf_address("http://127.0.0.1:8082/#/flash/ab12/0") is None
+    assert window.swf_address("https://www.youtube.com/watch?v=xJytGuN4mDg") is None
+
+
+def test_flash_without_a_player_and_every_other_address_go_to_the_browser(monkeypatch, tmp_path):
+    opened = []
+    monkeypatch.setattr(window.webbrowser, "open", lambda uri, *rest: opened.append(uri))
+    monkeypatch.setattr(window, "is_flash", lambda uri: pytest.fail("no player: nothing to ask"))
+    page = "http://127.0.0.1:8082/#/flash/ab12/5"
+    window.open_elsewhere(page, "", str(tmp_path))
+    window.open_elsewhere("https://example.com/", "", str(tmp_path))
+    assert opened == [page, "https://example.com/"]
+
+
+def test_linux_gets_what_webkitgtk_needs_without_overriding_a_launcher(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    environ = {"GST_PLUGIN_FEATURE_RANK": "mine"}
+    window.linux_environment(environ)
+    assert environ == {"GST_PLUGIN_FEATURE_RANK": "mine", "NO_AT_BRIDGE": "1", "LANG": "en_US.UTF-8"}
+    kept = {"LC_ALL": "de_DE.UTF-8"}
+    window.linux_environment(kept)
+    assert "LANG" not in kept
+    monkeypatch.setattr(sys, "platform", "win32")
+    untouched = {}
+    window.linux_environment(untouched)
+    assert untouched == {}
+
+
+def test_the_server_half_never_needs_pywebview():
+    assert "webview" not in sys.modules

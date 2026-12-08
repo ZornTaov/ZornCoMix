@@ -17,6 +17,15 @@ The theme (`theme.ts`) is the one setting kept in the browser, not the server, s
 `public/theme.js` repeats the few lines that read it, loaded from `<head>` so a chosen theme is there before the
 first paint. The two share the `zcm-theme` key.
 
+`comicreader/window.py` (`python -m comicreader.window`) is the reader as an app of its own, in a pywebview
+window of the system's web engine (WebView2, WebKitGTK); `pywebview` is in `requirements-desktop.txt`, never
+the image's. Local mode starts the same `create_app` on 127.0.0.1 at a free port and opens the window on it;
+remote mode opens a reader running elsewhere; `--no-window` is the server alone on 127.0.0.1. Its settings
+(`settings.json` in the platform's config folder) are chosen on a built-in page, opened first while they are
+incomplete and by Ctrl+, after. The reader's page is the same as in a browser: what the app adds - the Ctrl+,
+key, a script's `window.open` sent on (WebKitGTK leaves it unhandled), flash given to a native player where
+32-bit WebKit cannot run Ruffle - it adds from outside. pywebview is imported only when a window is made.
+
 Its suite runs apart: `cd reader && python -m pytest` (offline, a couple of seconds; `reader/pytest.ini`
 makes it its own root) and `npm test` in `reader/web`. `tests/test_contract.py` there checks what it
 relies on comiclib for, so **run it after any comiclib change**. Build with

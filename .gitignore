@@ -96,6 +96,7 @@
 !reader/pytest.ini
 !reader/requirements.txt
 !reader/requirements-dev.txt
+!reader/requirements-desktop.txt
 !reader/comicreader/
 !reader/comicreader/*.py
 !reader/tests/

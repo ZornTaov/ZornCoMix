@@ -1,0 +1,5 @@
+# python -m comicreader.window: the reader in a window of its own. not in the container image, which serves
+# browsers. pywebview uses the system's web engine (WebView2 on Windows, WebKitGTK on Linux through PyGObject,
+# which on Linux comes from the distribution, not pip)
+-r requirements.txt
+pywebview>=6.0
