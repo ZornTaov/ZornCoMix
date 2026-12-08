@@ -252,7 +252,8 @@ async function save() {
   field("problem").textContent = "";
   var said = await window.pywebview.api.save({ mode: chosen(), library: field("library").value.trim(),
     remote: field("remote").value.trim(), flash_player: field("flash_player").value.trim() });
-  if (said) field("problem").textContent = said;
+  if (said.problem) field("problem").textContent = said.problem;
+  else location.href = said.open;
 }
 for (const name of ["library", "remote"])
   field(name).addEventListener("input", function () { document.querySelector("input[value=" + (name === "library" ? "local" : "remote") + "]").checked = true; });
@@ -297,17 +298,20 @@ class App:
         if said is None and changed["flash_player"] and not os.path.isfile(changed["flash_player"]):
             said = "There is no file {0}.".format(changed["flash_player"])
         if said:
-            return said
+            return {"problem": said}
         self._settings.update(changed)
         save_settings(self._settings, self._folder)
+        #the page goes to the reader itself: pywebview hands a call's answer back to the page that made it, and
+        #a window sent elsewhere from here had no page left to take it ("_returnValuesCallbacks ... is not a
+        #function" on the console)
         try:
-            self._window.load_url(self.address())
+            return {"open": self.address()}
         except RuntimeError as error:
-            return str(error)
-        return None
+            return {"problem": str(error)}
 
     def open_settings(self):
-        self._window.load_html(SETTINGS_PAGE)
+        #the same, with no answer to wait for: the page is changed once this call's (empty) answer is back
+        threading.Timer(0.3, self._window.load_html, args=(SETTINGS_PAGE,)).start()
 
     #the address to open for the settings as they are: a remote reader's own, or the local server's, started
     #(or started again, for another library) as needed

@@ -61,29 +61,20 @@ def test_a_remote_reader_starts_no_server(folder):
     assert app._server is None
 
 
-class FakeWindow:
-    def __init__(self):
-        self.loaded = []
-
-    def load_url(self, url):
-        self.loaded.append(url)
-
-
-def test_the_settings_page_saves_a_good_choice_and_opens_it(folder):
+def test_the_settings_page_saves_a_good_choice_and_is_told_where_to_go(folder):
+    #the page goes there itself: a window moved on from python left the call's answer with no page to take it
     app = window.App(dict(window.DEFAULTS), folder)
-    app._window = FakeWindow()
-    assert app.save({"mode": "remote", "remote": "nowhere"}) is not None
-    assert app._window.loaded == [] and window.load_settings(folder)["mode"] == ""
-    assert app.save({"mode": "remote", "remote": "http://example.com:8082/", "flash_player": ""}) is None
-    assert app._window.loaded == ["http://example.com:8082/"]
+    assert "problem" in app.save({"mode": "remote", "remote": "nowhere"})
+    assert window.load_settings(folder)["mode"] == ""
+    said = app.save({"mode": "remote", "remote": "http://example.com:8082/", "flash_player": ""})
+    assert said == {"open": "http://example.com:8082/"}
     assert window.load_settings(folder)["remote"] == "http://example.com:8082/"
 
 
 def test_a_flash_player_that_is_not_there_is_refused(folder, tmp_path):
     app = window.App(dict(window.DEFAULTS), folder)
-    app._window = FakeWindow()
     said = app.save({"mode": "remote", "remote": "http://example.com/", "flash_player": str(tmp_path / "ruffle")})
-    assert "no file" in said and app._window.loaded == []
+    assert "no file" in said["problem"] and window.load_settings(folder)["mode"] == ""
 
 
 def test_a_flash_page_gives_its_file_from_what_it_says_or_from_its_page_number():
