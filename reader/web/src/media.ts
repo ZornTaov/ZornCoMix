@@ -174,10 +174,13 @@ function watchPlayer(frame: HTMLIFrameElement, embed: string): Embed {
 // not the video's background: a picture set as a background is decoded first, and on that machine the video
 // cleared before it was - a tap showed the bare background, a held key a frame from some seeks back. behind,
 // not over: whatever the video draws covers it, so the new frame is never hidden, however late the canvas goes.
-// it is fixed at the video's place on screen and below everything (.video-still), so it is under the whole
-// reader - which has no background of its own over the page's black - however the video is laid out (a spread,
-// zoomed, a strip); the video's own background is clear (.embed-video). an engine that never clears the video
-// never shows it. tried out on the armv7 laptop in a page of its own before it came here (2026-12-08)
+// it is fixed at the video's place on screen, inside the reader's own box and below everything in it
+// (.video-still): over the reading background the reader paints, under its pages, however the video is laid out
+// (a spread, zoomed, a strip). under the whole page it was under that background too, and never showed. the
+// video's own background is clear (.embed-video). an engine that never clears the video never shows it. tried
+// out on the armv7 laptop in a page of its own before it came here (2026-12-08)
+const holders = new WeakMap<HTMLVideoElement, () => void>();
+
 function holdWhileSeeking(video: HTMLVideoElement) {
   const still = document.createElement("canvas");
   still.className = "video-still";
@@ -203,9 +206,9 @@ function holdWhileSeeking(video: HTMLVideoElement) {
       held = false;
     }
   };
-  video.addEventListener("seeking", () => {
+  const hold = () => {
     window.clearTimeout(lifting);
-    // a press while the last seek is still under way keeps the frame already held
+    // a seek while the frame is already held keeps it
     if (!still.isConnected) grab();
     if (!held || !video.isConnected) return;
     // placed again each time: a strip may have been scrolled since
@@ -214,8 +217,12 @@ function holdWhileSeeking(video: HTMLVideoElement) {
     still.style.top = `${at.top}px`;
     still.style.width = `${at.width}px`;
     still.style.height = `${at.height}px`;
-    if (!still.isConnected) document.body.prepend(still);
-  });
+    if (!still.isConnected) (video.closest(".reader") ?? document.body).prepend(still);
+  };
+  // a key's seek holds the frame before it asks (seekVideo): "seeking" comes a task after the seek has begun,
+  // and by then the first seek of a run had already cleared the video. this is for a seek on the video's own bar
+  holders.set(video, hold);
+  video.addEventListener("seeking", hold);
   video.addEventListener("seeked", () => {
     // the new frame is already there to copy at a seek's end: a key held down, one seek after another, shows
     // each in turn rather than the frame from before the first
@@ -246,6 +253,7 @@ export function seekVideo(video: HTMLVideoElement, by: number) {
     });
   }
   if (video.seeking) return void waiting.set(video, by);
+  holders.get(video)?.();
   const end = Number.isFinite(video.duration) ? video.duration : Infinity;
   video.currentTime = Math.min(end, Math.max(0, video.currentTime + by));
 }

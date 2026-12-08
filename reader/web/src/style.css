@@ -188,10 +188,11 @@ button {
 /* a player fills its page's place exactly, which was the right shape before it arrived */
 .strip-page .embed { width: 100%; height: 100%; }
 /* a seeking video's last frame, held behind it to show through while the engine has cleared it (media.ts
-   holdWhileSeeking); so the video's own background is clear, and its bars are the page's black behind. below
-   zero: a fixed element is otherwise painted over in-flow content, whatever the document order - in a page laid
-   out without the reader's fixed box it sat over the video and hid its controls. under everything, it is still
-   over the page's own background, which html leaves to body and so is the viewport's */
+   holdWhileSeeking); so the video's own background is clear, and its bars are the reading background behind.
+   below zero: a fixed element is otherwise painted over in-flow content, whatever the document order - it sat
+   over the video and hid its controls. it is put inside .reader, whose own stacking context (it is fixed) puts
+   below zero over the reading background it paints and under its pages; under the whole page it was under that
+   background too */
 .embed-video { background: transparent; }
 .video-still { position: fixed; z-index: -1; pointer-events: none; object-fit: contain; }
 /* the buttons for a stand-in that would not play ride on its page: a spread's picture is wrapped in a box to
