@@ -174,23 +174,29 @@ function watchPlayer(frame: HTMLIFrameElement, embed: string): Embed {
 // not the video's background: a picture set as a background is decoded first, and on that machine the video
 // cleared before it was - a tap showed the bare background, a held key a frame from some seeks back. behind,
 // not over: whatever the video draws covers it, so the new frame is never hidden, however late the canvas goes.
-// it is the first thing in the page, fixed at the video's place on screen, so it is under the whole reader -
-// which has no background of its own over the page's black - however the video is laid out (a spread, zoomed,
-// a strip); the video's own background is clear (.embed-video). an engine that never clears the video never
-// shows it
+// it is fixed at the video's place on screen and below everything (.video-still), so it is under the whole
+// reader - which has no background of its own over the page's black - however the video is laid out (a spread,
+// zoomed, a strip); the video's own background is clear (.embed-video). an engine that never clears the video
+// never shows it. tried out on the armv7 laptop in a page of its own before it came here (2026-12-08)
 function holdWhileSeeking(video: HTMLVideoElement) {
   const still = document.createElement("canvas");
   still.className = "video-still";
   let held = false;
   let lifting = 0;
   // the frame the video shows now. at a seek's start that is still the last settled one: the engine clears it
-  // only after
+  // only after. copied at the size it is shown, never bigger: getting a frame out of WebKitGTK's player took
+  // ~90 ms on that laptop whatever the size, but there is no use paying for pixels no one sees
   const grab = () => {
     if (!video.videoWidth) return;
     try {
-      if (still.width !== video.videoWidth) still.width = video.videoWidth;
-      if (still.height !== video.videoHeight) still.height = video.videoHeight;
-      still.getContext("2d")?.drawImage(video, 0, 0);
+      const at = video.getBoundingClientRect();
+      const scale = Math.min(1, (at.width * devicePixelRatio) / video.videoWidth,
+                             (at.height * devicePixelRatio) / video.videoHeight);
+      const width = Math.max(1, Math.round(video.videoWidth * scale));
+      const height = Math.max(1, Math.round(video.videoHeight * scale));
+      if (still.width !== width) still.width = width;
+      if (still.height !== height) still.height = height;
+      still.getContext("2d")?.drawImage(video, 0, 0, width, height);
       held = true;
     } catch {
       // a frame the engine will not hand over: it clears as before
@@ -219,6 +225,29 @@ function holdWhileSeeking(video: HTMLVideoElement) {
     window.clearTimeout(lifting);
     lifting = window.setTimeout(() => still.remove(), 1000);
   });
+}
+
+// a seek by a key, one at a time. a seek started while one is under way cancels it, and a held key repeats every
+// ~40 ms where a seek took 0.2-0.9 s on the armv7 laptop: none ever finished, and the video stayed clear until
+// the key was let go. so a press during a seek waits for it - only the latest press, not a sum of them, which
+// piled up and left the picture trailing behind, worst on turning back - and goes the moment the seek ends,
+// rather than at the key's next repeat
+const waiting = new WeakMap<HTMLVideoElement, number | null>();
+
+export function seekVideo(video: HTMLVideoElement, by: number) {
+  if (!waiting.has(video)) {
+    waiting.set(video, null);
+    // after holdWhileSeeking's own, so the frame a seek ended on is held before the next seek clears it
+    video.addEventListener("seeked", () => {
+      const next = waiting.get(video);
+      if (next == null) return;
+      waiting.set(video, null);
+      seekVideo(video, next);
+    });
+  }
+  if (video.seeking) return void waiting.set(video, by);
+  const end = Number.isFinite(video.duration) ? video.duration : Infinity;
+  video.currentTime = Math.min(end, Math.max(0, video.currentTime + by));
 }
 
 // the element to show in the page's place, or null to keep the stand-in picture

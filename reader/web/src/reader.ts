@@ -8,7 +8,7 @@ import { Strip } from "./strip";
 import { clean, merged, paddingKey, scopeOf, type Scope, type Settings, sidePadding } from "./settings";
 import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
-import { embedFor, flashAlone } from "./media";
+import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
 
 const CACHE = 24;
@@ -944,8 +944,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
         event.preventDefault();
         if (step === "play") return void (focused.paused ? focused.play().catch(() => {}) : focused.pause());
         if (step.pause) focused.pause();
-        const end = Number.isFinite(focused.duration) ? focused.duration : Infinity;
-        return void (focused.currentTime = Math.min(end, Math.max(0, focused.currentTime + step.by)));
+        return seekVideo(focused, step.by);
       }
     }
     // a flash movie played with the keyboard keeps its keys while it has them
