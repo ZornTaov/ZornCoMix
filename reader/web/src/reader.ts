@@ -8,7 +8,7 @@ import { Strip } from "./strip";
 import { clean, merged, paddingKey, scopeOf, type Scope, type Settings, sidePadding } from "./settings";
 import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
-import { embedFor, flashAlone } from "./media";
+import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
 
 const CACHE = 24;
@@ -176,6 +176,9 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
 
   function renderStrip() {
     stage.hidden = true;
+    // and emptied: a video or YouTube player left in the one-page view plays on out of sight, sound and all.
+    // its pictures are the strip's to place now; the one-page view puts its pages back when it is drawn again
+    spread.replaceChildren();
     strip.hidden = false;
     applyLook();
     if (!scrolling) {
@@ -940,8 +943,8 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       if (step !== null) {
         event.preventDefault();
         if (step === "play") return void (focused.paused ? focused.play().catch(() => {}) : focused.pause());
-        const end = Number.isFinite(focused.duration) ? focused.duration : Infinity;
-        return void (focused.currentTime = Math.min(end, Math.max(0, focused.currentTime + step)));
+        if (step.pause) focused.pause();
+        return seekVideo(focused, step.by);
       }
     }
     // a flash movie played with the keyboard keeps its keys while it has them

@@ -169,6 +169,92 @@ function watchPlayer(frame: HTMLIFrameElement, embed: string): Embed {
   };
 }
 
+// WebKitGTK clears a video while it seeks, on a slow machine for a moment each time - every press of a seeking
+// key. the last frame it settled on is held behind it on a canvas, showing through while it is clear. a canvas,
+// not the video's background: a picture set as a background is decoded first, and on that machine the video
+// cleared before it was - a tap showed the bare background, a held key a frame from some seeks back. behind,
+// not over: whatever the video draws covers it, so the new frame is never hidden, however late the canvas goes.
+// it is fixed at the video's place on screen, inside the reader's own box and below everything in it
+// (.video-still): over the reading background the reader paints, under its pages, however the video is laid out
+// (a spread, zoomed, a strip). under the whole page it was under that background too, and never showed. the
+// video's own background is clear (.embed-video). an engine that never clears the video never shows it. tried
+// out on the armv7 laptop in a page of its own before it came here (2026-12-08)
+const holders = new WeakMap<HTMLVideoElement, () => void>();
+
+function holdWhileSeeking(video: HTMLVideoElement) {
+  const still = document.createElement("canvas");
+  still.className = "video-still";
+  let held = false;
+  let lifting = 0;
+  // the frame the video shows now. at a seek's start that is still the last settled one: the engine clears it
+  // only after. copied at the video's own size, so it is exactly its shape: shrunk to the size shown, width and
+  // height rounded apart made it a hair of another shape, fitted a fraction of a pixel differently from the video
+  // - a slight zoom in and out at every seek. and shrinking saved next to nothing: getting a frame out of
+  // WebKitGTK's player took ~90 ms on that laptop whatever the size
+  const grab = () => {
+    if (!video.videoWidth) return;
+    try {
+      if (still.width !== video.videoWidth) still.width = video.videoWidth;
+      if (still.height !== video.videoHeight) still.height = video.videoHeight;
+      still.getContext("2d")?.drawImage(video, 0, 0);
+      held = true;
+    } catch {
+      // a frame the engine will not hand over: it clears as before
+      held = false;
+    }
+  };
+  const hold = () => {
+    window.clearTimeout(lifting);
+    // a seek while the frame is already held keeps it
+    if (!still.isConnected) grab();
+    if (!held || !video.isConnected) return;
+    // placed again each time: a strip may have been scrolled since
+    const at = video.getBoundingClientRect();
+    still.style.left = `${at.left}px`;
+    still.style.top = `${at.top}px`;
+    still.style.width = `${at.width}px`;
+    still.style.height = `${at.height}px`;
+    if (!still.isConnected) (video.closest(".reader") ?? document.body).prepend(still);
+  };
+  // a key's seek holds the frame before it asks (seekVideo): "seeking" comes a task after the seek has begun,
+  // and by then the first seek of a run had already cleared the video. this is for a seek on the video's own bar
+  holders.set(video, hold);
+  video.addEventListener("seeking", hold);
+  video.addEventListener("seeked", () => {
+    // the new frame is already there to copy at a seek's end: a key held down, one seek after another, shows
+    // each in turn rather than the frame from before the first
+    if (still.isConnected) grab();
+    // gone a while after the last seek. being behind, it can stay as long as it likes; it only must not be
+    // left where the video was once the page has moved on
+    window.clearTimeout(lifting);
+    lifting = window.setTimeout(() => still.remove(), 1000);
+  });
+}
+
+// a seek by a key, one at a time. a seek started while one is under way cancels it, and a held key repeats every
+// ~40 ms where a seek took 0.2-0.9 s on the armv7 laptop: none ever finished, and the video stayed clear until
+// the key was let go. so a press during a seek waits for it - only the latest press, not a sum of them, which
+// piled up and left the picture trailing behind, worst on turning back - and goes the moment the seek ends,
+// rather than at the key's next repeat
+const waiting = new WeakMap<HTMLVideoElement, number | null>();
+
+export function seekVideo(video: HTMLVideoElement, by: number) {
+  if (!waiting.has(video)) {
+    waiting.set(video, null);
+    // after holdWhileSeeking's own, so the frame a seek ended on is held before the next seek clears it
+    video.addEventListener("seeked", () => {
+      const next = waiting.get(video);
+      if (next == null) return;
+      waiting.set(video, null);
+      seekVideo(video, next);
+    });
+  }
+  if (video.seeking) return void waiting.set(video, by);
+  holders.get(video)?.();
+  const end = Number.isFinite(video.duration) ? video.duration : Infinity;
+  video.currentTime = Math.min(end, Math.max(0, video.currentTime + by));
+}
+
 // the element to show in the page's place, or null to keep the stand-in picture
 export async function embedFor(found: StandIn): Promise<Embed | null> {
   if (found.kind === "video" && found.url) {
@@ -182,6 +268,20 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
     video.controls = true;
     video.playsInline = true;
     video.preload = "metadata";
+    // a video pressed takes the keys (reader.ts: the arrows seek it). WebKit does not focus a video when it is
+    // clicked, as Chrome does: it focuses the nearest thing it can instead - in the scrolled view the strip,
+    // whose arrows then turned the page, until a few more clicks happened to land on the video's own controls.
+    // focusable, and focused by hand, it is the same in every engine
+    video.tabIndex = -1;
+    const take = () => { if (document.activeElement !== video) video.focus({ preventScroll: true }); };
+    video.addEventListener("pointerdown", take);
+    video.addEventListener("click", take);
+    // space plays and pauses on its press (reader.ts); Chrome's own controls then acted on its release too,
+    // so one press played and paused again
+    const spaceUp = (event: KeyboardEvent) => { if (event.key === " ") event.preventDefault(); };
+    video.addEventListener("keyup", spaceUp);
+    video.addEventListener("keypress", spaceUp);
+    holdWhileSeeking(video);
     return { element: video, start: outcome.start };
   }
   if (found.kind === "link" && found.address) {
