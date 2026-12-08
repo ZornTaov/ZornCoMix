@@ -169,6 +169,32 @@ function watchPlayer(frame: HTMLIFrameElement, embed: string): Embed {
   };
 }
 
+// WebKitGTK clears a video while it seeks, on a slow machine for a moment each time - every press of a seeking
+// key. the frame showing as a seek begins is kept as the video's own background, under its picture and fitted
+// as it is, so a cleared video shows the frame it was on rather than nothing. taken only from a frame that has
+// settled: one taken mid-seek, a quick second press, would be the blank itself. an engine that never clears
+// the video never shows it
+function holdWhileSeeking(video: HTMLVideoElement) {
+  const still = document.createElement("canvas");
+  let settled = true;
+  video.style.backgroundPosition = "center";
+  video.style.backgroundRepeat = "no-repeat";
+  video.style.backgroundSize = "contain";
+  video.addEventListener("seeking", () => {
+    if (!settled || !video.videoWidth) return;
+    settled = false;
+    still.width = video.videoWidth;
+    still.height = video.videoHeight;
+    try {
+      still.getContext("2d")?.drawImage(video, 0, 0);
+      video.style.backgroundImage = `url(${still.toDataURL("image/jpeg", 0.85)})`;
+    } catch {
+      // a frame the engine will not hand over: it blanks as before
+    }
+  });
+  video.addEventListener("seeked", () => { settled = true; });
+}
+
 // the element to show in the page's place, or null to keep the stand-in picture
 export async function embedFor(found: StandIn): Promise<Embed | null> {
   if (found.kind === "video" && found.url) {
@@ -190,6 +216,12 @@ export async function embedFor(found: StandIn): Promise<Embed | null> {
     const take = () => { if (document.activeElement !== video) video.focus({ preventScroll: true }); };
     video.addEventListener("pointerdown", take);
     video.addEventListener("click", take);
+    // space plays and pauses on its press (reader.ts); Chrome's own controls then acted on its release too,
+    // so one press played and paused again
+    const spaceUp = (event: KeyboardEvent) => { if (event.key === " ") event.preventDefault(); };
+    video.addEventListener("keyup", spaceUp);
+    video.addEventListener("keypress", spaceUp);
+    holdWhileSeeking(video);
     return { element: video, start: outcome.start };
   }
   if (found.kind === "link" && found.address) {
