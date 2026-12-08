@@ -2,6 +2,7 @@
 #for a local library (on 127.0.0.1 only), and where it sends a flash file. pywebview is never imported here -
 #the container image does not have it, and the server half must not need it
 import json
+import os
 import sys
 import urllib.request
 from urllib.parse import quote
@@ -53,6 +54,29 @@ def test_the_local_server_listens_only_on_this_machine_at_a_free_port(library, t
             assert json.load(answer)["comics"] == 0
     finally:
         server.should_exit = True
+
+
+def test_a_library_or_address_given_at_launch_is_for_that_window_only(folder, library):
+    saved = dict(window.DEFAULTS, mode="remote", remote="http://example.com:8082/", width=900)
+    window.save_settings(saved, folder)
+    settings, title = window.launched(window.load_settings(folder), address="http://127.0.0.1:8082/")
+    assert settings["remote"] == "http://127.0.0.1:8082/"
+    assert title == "ZornCoMix Reader - http://127.0.0.1:8082/"
+    settings, title = window.launched(window.load_settings(folder), library=str(library))
+    assert settings["mode"] == "local" and title.endswith(str(library))
+    #closed, the test window keeps its size and nothing else
+    settings.update(width=640, maximized=True)
+    window.save_size(settings, folder)
+    assert window.load_settings(folder) == dict(saved, width=640, maximized=True)
+    assert window.launched(saved) == (saved, "ZornCoMix Reader")
+
+
+def test_each_library_keeps_its_own_data(library, tmp_path):
+    other = tmp_path / "other"
+    one = window.library_data({"library": str(library)})
+    assert one == window.library_data({"library": str(library) + os.sep})
+    assert one != window.library_data({"library": str(other)})
+    assert window.library_data({"library": str(library), "data": str(tmp_path / "mine")}) == str(tmp_path / "mine")
 
 
 def test_a_remote_reader_starts_no_server(folder):

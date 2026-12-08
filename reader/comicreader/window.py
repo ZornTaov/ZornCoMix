@@ -7,6 +7,7 @@
 #pywebview is imported only when a window is made, so the server half and the settings run without it, and
 #the container image never needs it (requirements-desktop.txt)
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -44,7 +45,7 @@ DEFAULTS = {
     "mode": "",
     "library": "",
     "remote": "",
-    #empty is data_folder()
+    #the reader's data for the local library; empty is a folder of that library's own (library_data)
     "data": "",
     #a native flash player to give flash files to, for a web engine that cannot run Ruffle (32-bit WebKit).
     #empty keeps Ruffle in the page
@@ -102,10 +103,20 @@ def problem(settings):
     return "Choose a library on this computer or a reader's address."
 
 
+#the reader's data for a library: its own folder in data_folder() unless the settings name one. one for each
+#library, since the reader's database knows one library: a second library opened with it - a test library by
+#--library, say - would mix its places and thumbnails with the first's
+def library_data(settings):
+    if settings.get("data"):
+        return settings["data"]
+    where = os.path.normcase(os.path.abspath(settings["library"]))
+    return os.path.join(data_folder(), "library-" + hashlib.sha1(where.encode("utf-8")).hexdigest()[:10])
+
+
 def reader_config(settings):
     config = Config()
     config.library = settings["library"]
-    config.data = settings.get("data") or data_folder()
+    config.data = library_data(settings)
     os.makedirs(config.data, exist_ok=True)
     return config
 
@@ -347,7 +358,7 @@ def hook_gtk(window, settings):
     def opened(view, action):
         uri = action.get_request().get_uri()
         threading.Thread(target=open_elsewhere, args=(uri, settings.get("flash_player"),
-                                                      settings.get("data") or data_folder()), daemon=True).start()
+                                                      data_folder()), daemon=True).start()
         #no view of its own: WebKit makes no window
         return None
 
@@ -374,7 +385,28 @@ def hook_gtk(window, settings):
     GLib.idle_add(connect)
 
 
-def run_window(settings, folder=None, show_settings=False):
+#what this launch opens: the saved settings, or a library or address given for this window only (a test library,
+#a test server), which is never saved and is named in the title, so a launcher can find that window again
+def launched(settings, library=None, address=None):
+    settings = dict(settings)
+    if library:
+        settings.update(mode="local", library=os.path.abspath(library), data="")
+        return settings, "{0} - {1}".format(APP, settings["library"])
+    if address:
+        settings.update(mode="remote", remote=address)
+        return settings, "{0} - {1}".format(APP, address)
+    return settings, APP
+
+
+#a window's size, kept as it closes: into the settings as saved, not as launched, so a window opened on a test
+#library leaves the saved choice alone
+def save_size(size, folder=None):
+    saved = load_settings(folder)
+    saved.update({key: size[key] for key in ("width", "height", "maximized")})
+    save_settings(saved, folder)
+
+
+def run_window(settings, folder=None, show_settings=False, title=APP):
     linux_environment()
     import webview
 
@@ -387,7 +419,7 @@ def run_window(settings, folder=None, show_settings=False):
         except RuntimeError as error:
             print("{0}: {1}".format(APP, error), flush=True)
             first = SETTINGS_PAGE
-    window = webview.create_window(APP, url=url, html=first, js_api=app, width=settings["width"],
+    window = webview.create_window(title, url=url, html=first, js_api=app, width=settings["width"],
                                    height=settings["height"], maximized=settings["maximized"],
                                    background_color=BACKGROUND)
     app._window = window
@@ -406,7 +438,7 @@ def run_window(settings, folder=None, show_settings=False):
             settings["width"], settings["height"] = width, height
 
     def closing():
-        save_settings(settings, folder)
+        save_size(settings, folder)
 
     window.events.loaded += loaded
     window.events.maximized += maximized
@@ -415,8 +447,8 @@ def run_window(settings, folder=None, show_settings=False):
     window.events.closing += closing
     window.events.shown += lambda: hook_gtk(window, settings)
     #not private: the reader keeps its theme in the page's localStorage, and the HTTP cache spares the server
-    #thumbnails it has already sent. kept beside the reader's own data
-    storage = os.path.join(settings.get("data") or data_folder(), "webview")
+    #thumbnails it has already sent. one for every library and address, as a browser's profile is
+    storage = os.path.join(data_folder(), "webview")
     os.makedirs(storage, exist_ok=True)
     webview.start(private_mode=False, storage_path=storage)
     app.stop()
@@ -427,7 +459,7 @@ def run_server(settings, port):
     #library: Crostini forwards localhost ports). still only on 127.0.0.1
     said = problem(dict(settings, mode="local"))
     if said:
-        print("{0}: {1} Run once without --no-window to choose it, or pass --library.".format(APP, said), flush=True)
+        print("{0}: {1} Choose it in the window's settings, or pass --library.".format(APP, said), flush=True)
         return 2
     import uvicorn
 
@@ -442,26 +474,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m comicreader.window",
                                      description="The ZornCoMix Reader in a window of its own.")
     parser.add_argument("--settings", action="store_true", help="open the settings first (also Ctrl+, in the window)")
-    parser.add_argument("--library", help="read this library folder here, and remember it")
-    parser.add_argument("--remote", help="open the reader at this address, and remember it")
+    once = parser.add_mutually_exclusive_group()
+    once.add_argument("--library", metavar="DIR", help="read this library folder, for this window only")
+    once.add_argument("--address", metavar="URL", help="open the reader at this address, for this window only")
     parser.add_argument("--no-window", action="store_true", help="run only the server, on 127.0.0.1")
     parser.add_argument("--port", type=int, default=8082, help="the server's port with --no-window (default 8082)")
     args = parser.parse_args(argv)
-    if args.library and args.remote:
-        parser.error("give --library or --remote, not both")
-    settings = load_settings()
-    if args.library:
-        settings.update(mode="local", library=os.path.abspath(args.library))
-    elif args.remote:
-        settings.update(mode="remote", remote=args.remote)
-    if args.library or args.remote:
+    settings, title = launched(load_settings(), args.library, args.address)
+    if args.library or args.address:
         said = problem(settings)
         if said:
             parser.error(said)
-        save_settings(settings)
     if args.no_window:
         return run_server(settings, args.port)
-    run_window(settings, show_settings=args.settings)
+    run_window(settings, show_settings=args.settings, title=title)
     return 0
 
 
