@@ -23,6 +23,14 @@ export function vimeoEmbed(address: string): string | null {
   return `https://player.vimeo.com/video/${found[1]}` + (found[2] ? `?h=${found[2]}` : "");
 }
 
+// the address of a page's flash alone (#/flash, flash.ts), seen from the reader at `here`. it carries the swf's
+// own full address as ?swf=, so a window handed it - the standalone app's, which gives flash to a player of its
+// own - takes the file from there rather than rebuilding the api's address from a page counted from 1
+export function flashAlone(here: string, id: string, n: number, swf: string): string {
+  const at = new URL(here);
+  return `${at.origin}${at.pathname}#/flash/${id}/${n + 1}?swf=${encodeURIComponent(new URL(swf, at).href)}`;
+}
+
 // the player for a note's address, from whichever video site it names
 export function videoEmbed(address: string): string | null {
   return youtubeEmbed(address) ?? vimeoEmbed(address);
