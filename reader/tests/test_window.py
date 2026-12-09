@@ -165,5 +165,33 @@ def test_linux_gets_what_webkitgtk_needs_without_overriding_a_launcher(monkeypat
     assert untouched == {}
 
 
+#run in a process of its own, since it rewires fds 1 and 2: the reader's print, a traceback-style write to
+#stderr, and a child writing straight to the fd it inherited, as WebKit's processes do
+STAMPED = """
+import os, subprocess, sys
+from comicreader import window
+restore = window.stamp_output()
+print("the reader's own", flush=True)
+sys.stderr.write("on stderr\\n")
+subprocess.run([sys.executable, "-c", "import os; os.write(2, b'a child of its own\\\\n')"])
+restore()
+"""
+
+
+def test_every_line_of_the_output_is_dated_children_included(tmp_path):
+    import re
+    import subprocess
+
+    log = tmp_path / "window.log"
+    reader = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(log, "wb") as out:
+        subprocess.run([sys.executable, "-c", STAMPED], stdout=out, stderr=subprocess.STDOUT, timeout=60,
+                       env=dict(os.environ, PYTHONPATH=reader), check=True)
+    lines = log.read_text().splitlines()
+    assert sorted(re.sub(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", "", line) for line in lines) == [
+        "a child of its own", "on stderr", "the reader's own"]
+    assert all(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line) for line in lines)
+
+
 def test_the_server_half_never_needs_pywebview():
     assert "webview" not in sys.modules

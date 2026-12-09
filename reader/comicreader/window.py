@@ -7,6 +7,7 @@
 #pywebview is imported only when a window is made, so the server half and the settings run without it, and
 #the container image never needs it (requirements-desktop.txt)
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -226,6 +227,60 @@ def linux_environment(environ=None):
     #with no locale at all WebKit says its language is "C", which ruffle.js rejects as a language tag and stops
     if not environ.get("LANG") and not environ.get("LC_ALL"):
         environ["LANG"] = "en_US.UTF-8"
+
+
+#every line this process and its children write, dated. a launcher sends the output to a log file, and a log of
+#undated lines could not be laid beside the kernel's when the window froze. most of what matters there is not
+#the reader's own: WebKit's web and GPU processes write their memory-pressure and graphics lines straight to the
+#stderr they inherited, past anything python could replace. so fds 1 and 2 themselves become a pipe, which the
+#children inherit, and a thread dates each line on its way to wherever fd 2 went before. called before WebKit
+#starts anything, or its processes keep the undated file
+def stamp_output():
+    try:
+        target = os.dup(2)
+    except OSError:
+        #no stderr at all (pythonw): nothing is written anywhere to date
+        return None
+    sys.stdout.flush()
+    sys.stderr.flush()
+    reading, writing = os.pipe()
+    os.dup2(writing, 1)
+    os.dup2(writing, 2)
+    os.close(writing)
+
+    def write(data):
+        while data:
+            data = data[os.write(target, data):]
+
+    def copy():
+        with os.fdopen(reading, "rb") as pipe:
+            for line in pipe:
+                #a line is never dropped: if dating it fails it goes on as it came, since a writer blocked on a
+                #full pipe would freeze the window this log is meant to explain
+                try:
+                    write(time.strftime("%Y-%m-%d %H:%M:%S ").encode("ascii") + line)
+                except Exception:
+                    try:
+                        write(line)
+                    except OSError:
+                        pass
+
+    thread = threading.Thread(target=copy, name="stamp-output", daemon=True)
+    thread.start()
+
+    def restore():
+        #at exit fds 1 and 2 go back to the file, which closes this process's end of the pipe so the thread
+        #reaches what is left in it; a child still running holds its own end, so this waits only a moment
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except (OSError, ValueError):
+            pass
+        os.dup2(target, 1)
+        os.dup2(target, 2)
+        thread.join(1)
+
+    return restore
 
 
 #Ctrl+, on any page the window loads opens the app's settings. added from here, so the reader's page is the same
@@ -507,6 +562,11 @@ def main(argv=None):
     parser.add_argument("--no-window", action="store_true", help="run only the server, on 127.0.0.1")
     parser.add_argument("--port", type=int, default=8082, help="the server's port with --no-window (default 8082)")
     args = parser.parse_args(argv)
+    #on Linux, where WebKitGTK's processes share the reader's output; WebView2's on Windows keep their own
+    if sys.platform.startswith("linux"):
+        restore = stamp_output()
+        if restore:
+            atexit.register(restore)
     settings, title = launched(load_settings(), args.library, args.address)
     if args.library or args.address:
         said = problem(settings)
