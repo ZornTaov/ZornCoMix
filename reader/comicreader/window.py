@@ -284,7 +284,9 @@ def stamp_output():
 
 
 #Ctrl+, on any page the window loads opens the app's settings. added from here, so the reader's page is the same
-#in the app as in a browser. once per page: a page that is loaded again is a new page
+#in the app as in a browser. once per page: a page that is loaded again is a new page. it also tells the app
+#where the page is as it moves (the reader changes only its #), for the heartbeat to say without asking the
+#window's thread - which is the one a freeze would stop
 KEY_SCRIPT = """
 if (!window.__zcmSettingsKey) {
   window.__zcmSettingsKey = true;
@@ -294,8 +296,109 @@ if (!window.__zcmSettingsKey) {
       if (window.pywebview && window.pywebview.api) window.pywebview.api.open_settings();
     }
   }, true);
+  function zcmSeen() {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.seen) window.pywebview.api.seen(location.href);
+  }
+  window.addEventListener("hashchange", zcmSeen);
+  window.addEventListener("pywebviewready", zcmSeen);
+  zcmSeen();
 }
 """
+
+
+#how much memory the reader takes, every minute while the window is open, and where it is, so a window that
+#freezes leaves a trail in the log: on a small machine the web process grows until the system swaps. /proc
+#only, so Linux only; the reader's own processes - WebKit's are under it - and the machine's memory and swap
+def processes(proc="/proc"):
+    found = {}
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        fields = {}
+        try:
+            with open(os.path.join(proc, pid, "status"), encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    key, _, value = line.partition(":")
+                    fields[key] = value.strip()
+        except OSError:
+            #gone between the listing and the reading
+            continue
+        rss = fields.get("VmRSS", "0 kB").split()[0]
+        found[int(pid)] = (fields.get("Name", "?"), int(fields.get("PPid") or 0), int(rss) if rss.isdigit() else 0)
+    return found
+
+
+def under(pid, found):
+    family, adding = [], [pid]
+    while adding:
+        each = adding.pop(0)
+        if each in found:
+            family.append(each)
+            adding.extend(child for child, (_, parent, _) in sorted(found.items()) if parent == each)
+    return family
+
+
+def meminfo(proc="/proc"):
+    said = {}
+    try:
+        with open(os.path.join(proc, "meminfo"), encoding="utf-8") as handle:
+            for line in handle:
+                key, _, value = line.partition(":")
+                if value.split() and value.split()[0].isdigit():
+                    said[key] = int(value.split()[0])
+    except OSError:
+        pass
+    return said
+
+
+def megabytes(kb):
+    return "{0:.0f} MB".format(kb / 1024)
+
+
+#where the page is, as a person would say it: a comic's name looked up once by its id, with the id kept
+#when the reader cannot be asked (a password, or the server is the thing that stopped)
+READ_ROUTE = re.compile(r"^/read/([^/?]+)/(\d+)")
+
+
+def place(address, names):
+    if not address:
+        return "no page yet"
+    parts = urllib.parse.urlsplit(address)
+    found = READ_ROUTE.match(parts.fragment)
+    if not found:
+        return "at #" + parts.fragment if parts.fragment else "at " + address
+    comic = found.group(1)
+    if comic not in names:
+        names[comic] = None
+        try:
+            asked = "{0}://{1}/api/comics/{2}".format(parts.scheme, parts.netloc, comic)
+            with urllib.request.urlopen(asked, timeout=5) as response:
+                names[comic] = json.load(response).get("title")
+        except (OSError, ValueError, AttributeError):
+            pass
+    return "reading {0} page {1} (#{2})".format(names[comic] or comic, found.group(2), parts.fragment)
+
+
+def heartbeat_line(pid, address, names, proc="/proc"):
+    found = processes(proc)
+    family = under(pid, found)
+    each = ", ".join("{0} {1}".format(found[one][0], megabytes(found[one][2])) for one in family)
+    memory = meminfo(proc)
+    swap = memory.get("SwapTotal", 0) - memory.get("SwapFree", 0)
+    return "memory: {0} ({1} in all); {2} available, swap {3} of {4} used; {5}".format(
+        each, megabytes(sum(found[one][2] for one in family)), megabytes(memory.get("MemAvailable", 0)),
+        megabytes(swap), megabytes(memory.get("SwapTotal", 0)), place(address, names))
+
+
+def heartbeat(app, every=60):
+    names = {}
+    while True:
+        #never stops for an error: a heartbeat that died quietly would look like a machine that froze
+        try:
+            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, names)), flush=True)
+        except Exception as error:
+            print("{0}: heartbeat failed: {1!r}".format(APP, error), flush=True)
+        time.sleep(every)
 
 SETTINGS_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>ZornCoMix Reader</title><style>
@@ -370,6 +473,12 @@ class App:
         self._server = None
         self._served = None
         self._port = None
+        self._address = None
+
+    def seen(self, address):
+        #where the page is now (KEY_SCRIPT), for the heartbeat
+        if isinstance(address, str):
+            self._address = address
 
     def current(self):
         shown = {key: self._settings.get(key, "") for key in ("mode", "library", "remote", "flash_player")}
@@ -532,6 +641,8 @@ def run_window(settings, folder=None, show_settings=False, title=APP):
     #thumbnails it has already sent. one for every library and address, as a browser's profile is
     storage = os.path.join(data_folder(), "webview")
     os.makedirs(storage, exist_ok=True)
+    if os.path.isfile("/proc/meminfo"):
+        threading.Thread(target=heartbeat, args=(app,), name="heartbeat", daemon=True).start()
     webview.start(private_mode=False, storage_path=storage)
     app.stop()
 

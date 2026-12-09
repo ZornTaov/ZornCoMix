@@ -193,5 +193,41 @@ def test_every_line_of_the_output_is_dated_children_included(tmp_path):
     assert all(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line) for line in lines)
 
 
+def fake_proc(root, table, meminfo):
+    for pid, (name, parent, rss) in table.items():
+        (root / str(pid)).mkdir()
+        (root / str(pid) / "status").write_text("Name:\t{0}\nPPid:\t{1}\nVmRSS:\t{2} kB\n".format(name, parent, rss))
+    (root / "self").mkdir()
+    (root / "meminfo").write_text("".join("{0}: {1} kB\n".format(key, value) for key, value in meminfo.items()))
+
+
+def test_the_heartbeat_counts_the_reader_and_every_process_under_it(tmp_path):
+    #WebKit's network process under the reader, its web process under that, and one that is not the reader's
+    fake_proc(tmp_path, {10: ("python", 1, 102400), 11: ("WebKitNetworkPr", 10, 30720),
+                         12: ("WebKitWebProces", 11, 409600), 13: ("firefox-esr", 1, 512000)},
+              {"MemAvailable": 204800, "SwapTotal": 3145728, "SwapFree": 2097152})
+    line = window.heartbeat_line(10, None, {}, proc=str(tmp_path))
+    assert line == ("memory: python 100 MB, WebKitNetworkPr 30 MB, WebKitWebProces 400 MB (530 MB in all); "
+                    "200 MB available, swap 1024 MB of 3072 MB used; no page yet")
+
+
+def test_the_heartbeat_names_the_comic_or_keeps_its_id_when_the_reader_cannot_be_asked():
+    names = {"e43a744f3f0b": "MyComic"}
+    assert window.place("http://my-nas:8082/#/read/e43a744f3f0b/5", names) == \
+        "reading MyComic page 5 (#/read/e43a744f3f0b/5)"
+    #nothing listens on port 1: the id stays, asked only once
+    assert window.place("http://127.0.0.1:1/#/read/abc123/2", names) == "reading abc123 page 2 (#/read/abc123/2)"
+    assert names["abc123"] is None
+    assert window.place("http://my-nas:8082/#/", names) == "at #/"
+    assert window.place("http://my-nas:8082/", names) == "at http://my-nas:8082/"
+
+
+def test_the_page_tells_the_app_where_it_is():
+    app = window.App(dict(window.DEFAULTS))
+    app.seen("http://my-nas:8082/#/read/abc/1")
+    app.seen(None)
+    assert app._address == "http://my-nas:8082/#/read/abc/1"
+
+
 def test_the_server_half_never_needs_pywebview():
     assert "webview" not in sys.modules
