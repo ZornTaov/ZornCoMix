@@ -343,6 +343,15 @@ def series_neighbours(summaries):
     return neighbours
 
 
+def count_works(summaries):
+    #what a reader calls one comic: a series at its place, however many archives it comes in - chapters, pages
+    #packed every hundred, issues a ComicInfo numbers - or a comic standing on its own. a folder above them, an
+    #author's or a site's, is only where comics sit, and a collection of separate stories is a SeriesGroup, not
+    #one series. each chapter archive is a comic of its own to the reader, so counting those said 2056 comics
+    #of a library of a few hundred
+    return len({(s["series"], s["place"]) if s["series"] else s["id"] for s in summaries})
+
+
 class Library:
     def __init__(self, config, store):
         self.config = config
@@ -352,6 +361,8 @@ class Library:
         self.sources = Sources(store, gone=self.wanted.set)
         self.comics = {}
         self.neighbours = {}
+        #how many comics the last scan found, as a reader counts them (count_works)
+        self.works = 0
         self.kept_otherwise = {}
         #each archive the reader itself last wrote a ComicInfo into, as it was left: a change of its own
         #making is no sign the scraper is at work on it
@@ -393,7 +404,9 @@ class Library:
             #recently updated
             self.store.saw({comic["id"]: len(self.stream(comic)["pages"]) for comic in found})
             self.move_places(found)
-            self.neighbours = series_neighbours([self.summary(comic, None) for comic in found])
+            summaries = [self.summary(comic, None) for comic in found]
+            self.neighbours = series_neighbours(summaries)
+            self.works = count_works(summaries)
             self.scanned = time.time()
             return True
         finally:

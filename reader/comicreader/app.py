@@ -500,10 +500,19 @@ def report_scan(library, counted, took):
               "Uncompressed/ or Webcomics/ (CBZs/ before), and that the container's user can read it".format(
                   library.config.library, took), flush=True)
     elif count != counted:
-        print("scanned {0} in {1:.1f}s: {2} comics{3}".format(
-            library.config.library, took, count,
+        #comics as a reader counts them, then what they are kept in: a chapter archive is a comic of its own
+        #to the reader, so the files alone said thousands of a library of a few hundred. the change is in the
+        #files, as a new chapter adds one without adding a comic
+        folders = sum(1 for comic in library.comics.values() if comic["kind"] == "folder")
+        held = [many(count - folders, "archive"), many(folders, "folder")] if folders else [many(count, "archive")]
+        print("scanned {0} in {1:.1f}s: {2} in {3}{4}".format(
+            library.config.library, took, many(library.works, "comic"), " and ".join(held),
             "" if counted is None else " ({0:+d})".format(count - counted)), flush=True)
     return count
+
+
+def many(number, thing):
+    return "{0} {1}{2}".format(number, thing, "" if number == 1 else "s")
 
 
 def keep_scanning(library, minutes, settle=None):

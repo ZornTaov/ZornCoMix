@@ -429,14 +429,29 @@ def test_a_scan_says_what_it_found_the_first_time_and_then_only_when_it_changes(
     from types import SimpleNamespace
 
     from comicreader.app import report_scan
-    reader = SimpleNamespace(comics={}, config=SimpleNamespace(library="/library"))
+    reader = SimpleNamespace(comics={}, works=0, config=SimpleNamespace(library="/library"))
     assert report_scan(reader, None, 0.5) == 0
     assert "found no comics: check the library is mounted" in capsys.readouterr().out
-    reader.comics = {"a": {}, "b": {}}
+    reader.comics, reader.works = {"a": {"kind": "archive"}, "b": {"kind": "archive"}}, 1
     assert report_scan(reader, 0, 0.5) == 2
-    assert "2 comics (+2)" in capsys.readouterr().out
+    assert "1 comic in 2 archives (+2)" in capsys.readouterr().out
     report_scan(reader, 2, 0.5)
     assert capsys.readouterr().out == "", "the same count was said again"
-    reader.comics = {"a": {}, "b": {}, "c": {}}
+    reader.comics["c"], reader.works = {"kind": "folder"}, 2
     report_scan(reader, None, 0.5)
-    assert capsys.readouterr().out.strip().endswith(": 3 comics")
+    assert capsys.readouterr().out.strip().endswith(": 2 comics in 2 archives and 1 folder")
+
+
+def test_a_comic_is_counted_once_however_many_archives_it_comes_in():
+    #a comic in chapter archives is one comic, as is a series of issues a ComicInfo numbers; one standing on
+    #its own is one more. the scan's log said 2056 comics of a library of a few hundred
+    from comicreader.library import count_works
+    summaries = [{"id": "c1", "series": "MyComic", "place": "Webcomics/MyComic"},
+                 {"id": "c2", "series": "MyComic", "place": "Webcomics/MyComic"},
+                 {"id": "i1", "series": "Their Story", "place": "Webcomics/SomeAuthor"},
+                 {"id": "i2", "series": "Their Story", "place": "Webcomics/SomeAuthor"},
+                 #the same series name on another shelf is read apart, so it is another comic
+                 {"id": "i3", "series": "Their Story", "place": "Manga"},
+                 {"id": "one", "series": None, "place": "Webcomics/SomeAuthor"},
+                 {"id": "two", "series": None, "place": "Webcomics/SomeAuthor"}]
+    assert count_works(summaries) == 5
