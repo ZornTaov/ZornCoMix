@@ -13,12 +13,12 @@ from selenium.webdriver.common.by import By
 
 #what this shares with the other scripts: where the settings are, what makes two filenames one page, the
 #metadata file and how an archive is packed
-from comiclib import (browser, cbz, cookies, download, elements, exits, guards, pagecheck, placeholders, runrecord,
-                      useragent, walk)
+from comiclib import (browser, cbz, comicinfo, cookies, download, elements, exits, guards, pagecheck, placeholders,
+                      runrecord, useragent, walk)
 from comiclib.chapters.index import KeptIndex
 from comiclib.chapters.links import same_page
 from comiclib.metadata import METADATA_FILE, now_stamp, read as read_metadata
-from comiclib.pages import clear_unfinished, held_pages, page_key, page_number, saved_name, write_page
+from comiclib.pages import address_name, clear_unfinished, held_pages, page_key, page_number, saved_name, write_page
 from comiclib.standin import NotAPicture, note_body, note_name
 from comiclib.paths import element_paths_file
 from comiclib.guards import would_lose_a_page
@@ -26,7 +26,7 @@ from comiclib.guards import would_lose_a_page
 #are named here as they always were, so the loop reads the same
 from comiclib.browser import quit_quietly
 from comiclib.download import fetch
-from comiclib.elements import comic_images, ele_get_all, next_ele_get, next_element, test_next_ele_get
+from comiclib.elements import comic_images, ele_get_all, next_ele_get, next_element, numbered, test_next_ele_get
 from comiclib.exits import MirrorError
 
 #the paths shipped in comiclib.elements with the library's own element_paths.json laid over them, read
@@ -51,6 +51,12 @@ next_xpath = None
 #the pages, by same_page, this comic keeps as a note of their address whatever pictures they hold: a grid
 #of separate animations that is one comic, say. said by hand, with chapters.py note
 noted_pages = set()
+#what each unnumbered picture this run has measured turned out to be, by address: True for a spacer. a
+#site's spacer is on every page, and is fetched once a run rather than once a page
+spacers_seen = {}
+#the most a spacer measures on either side. the transparent pixel a site lays over its comic is 1x1; no page
+#of a comic is anywhere near this small
+SPACER_MOST = 2
 #how many pages in a row the remembered image path has found nothing on, its place taken by another path
 #from the list. one odd page - a comic you play with, a page wrapped differently - is not the site changing,
 #and a path that happens to match something on it must not become the comic's from then on
@@ -392,6 +398,48 @@ def cbz_update(args):
     return cbz.update(output_folder(args), args.cbz_path, superseded, changed)
 
 
+def picture_shape(src):
+    #(width, height) of a picture from its first bytes, the rest left unread; None when it will not say. the
+    #browser loads no pictures, so it cannot be asked. a picture that could not be measured is kept, so any
+    #failure here - the site refusing it, a connection dropped part way - is only not knowing
+    try:
+        req = fetch(src, attempts=1)
+    except MirrorError:
+        return None
+    try:
+        raw = getattr(req, "raw", None)
+        head = raw.read(comicinfo.HEAD, decode_content=True) if raw is not None else req.content[:comicinfo.HEAD]
+        return comicinfo.dimensions(head)
+    except Exception:
+        return None
+    finally:
+        close = getattr(req, "close", None)
+        if close:
+            close()
+
+
+def spacer(src, here):
+    #whether a picture is a site's spacer rather than a page: a transparent pixel laid over the comic so that
+    #saving the picture saves that instead, which comes first in the comic's container and is what a path
+    #picking the container's first picture finds. only a picture whose name carries no number is measured,
+    #since numbering pages is how every site names them and measuring every page would add a fetch to each
+    if isinstance(src, NotAPicture) or numbered(src):
+        return False
+    if src not in spacers_seen:
+        shape = picture_shape(src)
+        spacers_seen[src] = bool(shape) and max(shape) <= SPACER_MOST
+        if spacers_seen[src]:
+            print("{0}: ignoring {1}, a {2}x{3} picture, which is a spacer laid over the comic rather than a "
+                  "page of it.".format(here, address_name(src), *shape))
+    return spacers_seen[src]
+
+
+def pictures_at(driver, path, here):
+    #every picture a path matches, spacers left out: a path that finds only a spacer has found nothing, so
+    #the comic's container is looked through instead, as it is when the comic moves out from under a path
+    return [src for src in ele_get_all(driver, path) if not spacer(src, here)]
+
+
 def page_images(driver, args):
     #every comic image on the page the browser is on, in reading order, with the path that found them
     #remembered for the pages that follow
@@ -412,7 +460,7 @@ def page_images(driver, args):
     #the path that worked last time first. pages within one comic differ: most themes wrap the image in a
     #link to the next page, so the newest page - the one an update is there to fetch - has different markup
     #to every page before it
-    srcs = ele_get_all(driver, image_xpath) if image_xpath else []
+    srcs = pictures_at(driver, image_xpath, here) if image_xpath else []
     if image_xpath and not srcs:
         #the same place again, looked through more loosely: a comic wrapped in a link on one page and not on
         #the next is still in its container. a container holding no picture at all is a page whose comic
@@ -421,7 +469,7 @@ def page_images(driver, args):
         #and saved as page after page of the comic
         container = elements.container_of(image_xpath)
         if container:
-            srcs = ele_get_all(driver, container + "//img")
+            srcs = pictures_at(driver, container + "//img", here)
             if not srcs and present(driver, container):
                 media, called = elements.media_in(driver, container)
                 if media:
@@ -441,7 +489,7 @@ def page_images(driver, args):
         for element in element_names:
             if element == image_xpath:
                 continue
-            srcs = ele_get_all(driver, element)
+            srcs = pictures_at(driver, element, here)
             if srcs and image_xpath and last_page_url != here:
                 #a path loose enough to match most of a page - anything inside an element with "comic" in
                 #its class - finds the site's logo too. on a page with no comic at all, a teaser for

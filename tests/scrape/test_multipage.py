@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import struct
 
 import pytest
 
@@ -42,10 +43,25 @@ class FakeDriver(object):
         raise self.mb.se.NoSuchElementException(xpath)
 
 
+class PathsDriver(FakeDriver):
+    #a page where each path finds its own pictures, as a path to one picture of a container and a path to
+    #all of them do
+    def __init__(self, mb, found):
+        super(PathsDriver, self).__init__(mb)
+        self.found = found
+
+    def find_elements(self, by, xpath):
+        return [FakeElement(src) for src in self.found.get(xpath, [])]
+
+
 class FakeAnswer(object):
-    def __init__(self, src):
+    def __init__(self, src, body=None):
         #distinct bytes per image, so a page written over another one would show
-        self.content = ("image of " + src).encode('utf-8')
+        self.content = body if body is not None else ("image of " + src).encode('utf-8')
+
+
+def gif(width, height):
+    return b"GIF89a" + struct.pack("<HH", width, height) + b"\x00" * 6
 
 
 @pytest.fixture
@@ -56,6 +72,7 @@ def mb(mirror):
     mirror.last_page_url = None
     mirror.last_page_srcs = set()
     mirror.seen_on_pages = {}
+    mirror.spacers_seen = {}
     mirror.existing_pages = {}
     mirror.visited_urls = set()
     mirror.kept_index = KeptIndex()
@@ -244,3 +261,58 @@ def test_the_same_page_twice_over_is_not_a_page_made_of_furniture(mb, folder):
     save(mb, driver.at("https://example.com/p/1b", same), scrape_args(folder), nxt)
     #nothing is dropped for repeating, so the numbering rule has its usual say and the page is saved again
     assert pages(mb, folder) == ["0001_0001.png", "0002_0001.png"]
+
+
+FIRST_IN_BOX = '//*[@id="comic"]/img[1]'
+SPACER = "https://example.com/images/blank.gif"
+
+
+def answering(mb, bodies):
+    #every download answered from here, the pictures named in bodies with those bytes; the addresses asked
+    #for are kept, in order, to count what was fetched
+    asked = []
+
+    def fetch(src, attempts=3):
+        asked.append(src)
+        return FakeAnswer(src, bodies.get(src))
+    mb.fetch = fetch
+    return asked
+
+
+def test_a_spacer_laid_over_the_comic_is_not_a_page(mb, folder):
+    #the comic's box holds a transparent 1x1 picture before its two pages, and the remembered path picks the
+    #box's first picture. the newest page of a nightly run has no page before it to call the spacer furniture,
+    #so it was saved as the page, and the page's second picture never was
+    two = ["https://example.com/comics/2026-01-23a.png", "https://example.com/comics/2026-01-23b.png"]
+    driver = PathsDriver(mb, {FIRST_IN_BOX: [SPACER], '//*[@id="comic"]//img': [SPACER] + two})
+    mb.image_xpath = FIRST_IN_BOX
+    answering(mb, {SPACER: gif(1, 1)})
+    said, nxt = save(mb, driver.at("https://example.com/2026/01/23/940/", []), scrape_args(folder), 1)
+    assert pages(mb, folder) == ["0001_2026-01-23a.png", "0002_2026-01-23b.png"], \
+        "a path finding only the spacer has found nothing, and the box is looked through instead"
+    assert "ignoring blank.gif, a 1x1 picture" in said, said
+
+
+def test_a_spacer_is_measured_once_and_an_unnumbered_page_is_kept(mb, folder):
+    box = '//div[@id="strip"]//img'
+    mb.image_xpath = box
+    asked = answering(mb, {SPACER: gif(1, 1), "https://example.com/cover.gif": gif(800, 1200)})
+    driver = PathsDriver(mb, {box: [SPACER, "https://example.com/cover.gif"]})
+    said, nxt = save(mb, driver.at("https://example.com/p/1", []), scrape_args(folder), 1)
+    driver.found = {box: [SPACER, "https://example.com/0002.png"]}
+    save(mb, driver.at("https://example.com/p/2", []), scrape_args(folder), nxt)
+    assert pages(mb, folder) == ["0001_cover.gif", "0002_0002.png"], \
+        "a picture with no number in its name is a page when it is a page's size"
+    assert asked.count(SPACER) == 1, "the spacer on every page is fetched once a run, not once a page"
+    assert "https://example.com/0002.png" not in asked[:-1], "a numbered picture is never measured, only saved"
+
+
+def test_a_picture_that_cannot_be_measured_is_kept(mb, folder):
+    def refuse(src, attempts=3):
+        if attempts == 1:
+            raise mb.MirrorError("Could not download " + src, mb.EXIT_DOWNLOAD, "download failed")
+        return FakeAnswer(src)
+    mb.fetch = refuse
+    mb.image_xpath = COMIC
+    save(mb, FakeDriver(mb).at("https://example.com/p/1", ["https://example.com/page.png"]), scrape_args(folder), 1)
+    assert pages(mb, folder) == ["0001_page.png"], "not knowing a picture's size never loses it"

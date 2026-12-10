@@ -178,6 +178,13 @@ def media_in(driver, container):
     return None, None
 
 
+def numbered(src):
+    #whether a picture's name carries a number, by the name a scrape would save it under: a site serving
+    #each page as /comic-image/1650573/?token=... names it by the part before the slash, and what follows
+    #the last slash is only the token
+    return bool(re.search(r'\d', address_name(src)))
+
+
 def comic_images(srcs, where=None):
     #which of several images on one address are pages of the comic. a path that matches more than one is
     #usually a comic serving several pages at once, but a path written loosely enough can also catch the
@@ -186,16 +193,14 @@ def comic_images(srcs, where=None):
     #with nothing to tell them apart, every match is kept: leaving a page out is the failure worth avoiding.
     if len(srcs) < 2:
         return srcs
-    #by the name a scrape would save it under: a site serving each page as /comic-image/1650573/?token=...
-    #names it by the part before the slash, and what follows the last slash is only the token
-    numbered = [src for src in srcs if re.search(r'\d', address_name(src))]
-    if numbered and len(numbered) < len(srcs):
-        left = [address_name(src) for src in srcs if src not in numbered]
+    pages = [src for src in srcs if numbered(src)]
+    if pages and len(pages) < len(srcs):
+        left = [address_name(src) for src in srcs if src not in pages]
         #named, because a walk of a few thousand pages says this a few dozen times and every one of them
         #is a page worth looking at yourself: the line is no use without knowing which page it came from
         print("{0}: ignoring {1} image(s) that carry no page number, so are not pages: {2}".format(
             where or "this page", len(left), ", ".join(left[:6])))
-        return numbered
+        return pages
     return srcs
 
 

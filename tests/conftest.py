@@ -34,9 +34,11 @@ for _area in areas.AREAS:
     if _folder not in sys.path:
         sys.path.append(_folder)
 
-#a 1x1 png, for a page whose size does not matter
-PNG = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
-                    '0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082')
+#a 16x16 png, for a page whose size does not matter. not 1x1: a scrape takes a picture that small with no
+#number in its name for a spacer laid over the comic, and leaves it out
+PNG = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000100000001008000000003a98a0'
+                    'bd0000000f4944415478da63f88f061846b6000080f9ff0191eb201a00000000'
+                    '49454e44ae426082')
 #a 240x240 png. the browser lays an image out at the size it really is, and a check that looks for the
 #comic among a page's images passes over anything smaller than 200x200 as a button
 PNG_240 = bytes.fromhex('89504e470d0a1a0a0000000d494844520000010000000100010300000066bc3a'
