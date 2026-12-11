@@ -229,6 +229,52 @@ def linux_environment(environ=None):
         environ["LANG"] = "en_US.UTF-8"
 
 
+#WebKit's own memory limit, sized for a reader rather than a browser: a quarter of the machine's memory, freeing
+#its caches from half of that and harder from 80%. with WebKit's defaults, on a 2 GB laptop the web process grew
+#to nearly 500 MB before any relief came, and fell back only about 100 MB each time. no kill
+#threshold: a web process killed for its size leaves the window blank in the middle of a page.
+#(limit in MB, conservative, strict), or None when the machine's memory is not known
+def memory_pressure(memory):
+    total = memory.get("MemTotal")
+    if not total:
+        return None
+    return max(total // 4 // 1024, 256), 0.5, 0.8
+
+
+#the limit is part of the web context as it is made (a construct-only property; WebKitGTK 2.48 has no setter for
+#the web process's), and pywebview makes its context itself, by new_with_website_data_manager when given a
+#storage_path. so that one constructor is replaced, before webview.start, by one making the same context with the
+#limit. the line is printed as the context is made, so a log without it is a pywebview that made its context
+#some other way. Linux only, through pywebview's own gtk module so the WebKit2 version is the one it chose
+def limit_webkit_memory(proc="/proc"):
+    if not sys.platform.startswith("linux"):
+        return None
+    said = memory_pressure(meminfo(proc))
+    if said is None:
+        return None
+    try:
+        from webview.platforms.gtk import webkit
+        settings = webkit.MemoryPressureSettings.new()
+    except (ImportError, ValueError, AttributeError):
+        #no WebKitGTK, or one older than 2.34: its defaults stay
+        return None
+    if not any(spec.name == "memory-pressure-settings" for spec in webkit.WebContext.list_properties()):
+        return None
+    limit, conservative, strict = said
+    settings.set_memory_limit(limit)
+    #strict first: WebKit refuses a conservative threshold not below the strict one as it stands (0.5 at first)
+    settings.set_strict_threshold(strict)
+    settings.set_conservative_threshold(conservative)
+
+    def made(manager):
+        print("{0}: WebKit's memory limit {1} MB, freeing its caches from {2:.0f} MB, harder from {3:.0f} MB".format(
+            APP, limit, limit * conservative, limit * strict), flush=True)
+        return webkit.WebContext(website_data_manager=manager, memory_pressure_settings=settings)
+
+    webkit.WebContext.new_with_website_data_manager = staticmethod(made)
+    return said
+
+
 #every line this process and its children write, dated. a launcher sends the output to a log file, and a log of
 #undated lines could not be laid beside the kernel's when the window froze. most of what matters there is not
 #the reader's own: WebKit's web and GPU processes write their memory-pressure and graphics lines straight to the
@@ -542,7 +588,7 @@ def hook_gtk(window, settings):
     #pywebview's "shown" handlers run off the GTK thread, so this connects on it
     try:
         from gi.repository import Gdk, GLib
-        from webview.platforms.gtk import BrowserView
+        from webview.platforms.gtk import BrowserView, webkit
     except ImportError:
         return
 
@@ -568,6 +614,11 @@ def hook_gtk(window, settings):
 
     def connect():
         browser = BrowserView.instances[window.uid]
+        #WebKit's caches sized for one document, not a browser's many: decoded pictures of pages long passed are
+        #let go sooner. not DOCUMENT_VIEWER, which turns the disk cache off too, and a reader on another machine
+        #would send every thumbnail again. the reader changes only its #, so the smaller back/forward cache costs
+        #nothing. pywebview makes this context itself (storage_path), so it is set here, once the view exists
+        browser.webview.get_context().set_cache_model(webkit.CacheModel.DOCUMENT_BROWSER)
         browser.webview.connect("create", opened)
         #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
         browser.window.connect("key-press-event", history, browser.webview)
@@ -643,6 +694,7 @@ def run_window(settings, folder=None, show_settings=False, title=APP):
     os.makedirs(storage, exist_ok=True)
     if os.path.isfile("/proc/meminfo"):
         threading.Thread(target=heartbeat, args=(app,), name="heartbeat", daemon=True).start()
+    limit_webkit_memory()
     webview.start(private_mode=False, storage_path=storage)
     app.stop()
 

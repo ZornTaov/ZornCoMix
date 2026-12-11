@@ -222,6 +222,22 @@ def test_the_heartbeat_names_the_comic_or_keeps_its_id_when_the_reader_cannot_be
     assert window.place("http://my-nas:8082/", names) == "at http://my-nas:8082/"
 
 
+def test_webkit_is_limited_to_a_quarter_of_the_machines_memory():
+    #a 2 GB laptop, as its /proc/meminfo says it: 500 MB, freed from 250 MB and harder from 400
+    assert window.memory_pressure({"MemTotal": 2050480}) == (500, 0.5, 0.8)
+    assert window.memory_pressure({"MemTotal": 8 * 1024 * 1024}) == (2048, 0.5, 0.8)
+    #never so low that relief never stops, on a very small machine
+    assert window.memory_pressure({"MemTotal": 512 * 1024}) == (256, 0.5, 0.8)
+    assert window.memory_pressure({}) is None
+
+
+def test_webkits_memory_is_left_alone_off_linux_or_without_meminfo(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert window.limit_webkit_memory(str(tmp_path)) is None
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert window.limit_webkit_memory(str(tmp_path / "no-proc")) is None
+
+
 def test_the_page_tells_the_app_where_it_is():
     app = window.App(dict(window.DEFAULTS))
     app.seen("http://my-nas:8082/#/read/abc/1")
