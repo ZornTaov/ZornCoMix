@@ -302,6 +302,23 @@ if (!window.__zcmSettingsKey) {
   window.addEventListener("hashchange", zcmSeen);
   window.addEventListener("pywebviewready", zcmSeen);
   zcmSeen();
+  //the reader rewrites its address without a hashchange (a page to open at is dropped once opened), and a page
+  //turned never reaches the address at all: the place it saves as it reads is where it is
+  var replace = history.replaceState;
+  history.replaceState = function () {
+    var done = replace.apply(this, arguments);
+    zcmSeen();
+    return done;
+  };
+  var fetched = window.fetch;
+  window.fetch = function (resource, init) {
+    try {
+      var saved = String(resource).match(/\\/api\\/comics\\/([^\\/?]+)\\/progress$/);
+      if (saved && init && init.method === "PUT" && window.pywebview && window.pywebview.api && window.pywebview.api.turned)
+        window.pywebview.api.turned(saved[1], JSON.parse(init.body).position);
+    } catch (error) {}
+    return fetched.apply(this, arguments);
+  };
 }
 """
 
@@ -357,10 +374,12 @@ def megabytes(kb):
 
 #where the page is, as a person would say it: a comic's name looked up once by its id, with the id kept
 #when the reader cannot be asked (a password, or the server is the thing that stopped)
-READ_ROUTE = re.compile(r"^/read/([^/?]+)/(\d+)")
+READ_ROUTE = re.compile(r"^/read/([^/?]+)(?:/(\d+))?")
 
 
-def place(address, names):
+#the page is the one last saved for the comic on screen (turned: its id and position, from 0); the address's own
+#page is only where it opened, and a comic tried at random saves nothing until it is really read
+def place(address, names, turned=None):
     if not address:
         return "no page yet"
     parts = urllib.parse.urlsplit(address)
@@ -368,6 +387,10 @@ def place(address, names):
     if not found:
         return "at #" + parts.fragment if parts.fragment else "at " + address
     comic = found.group(1)
+    if turned and turned[0] == comic:
+        page = str(turned[1] + 1)
+    else:
+        page = found.group(2)
     if comic not in names:
         names[comic] = None
         try:
@@ -376,10 +399,10 @@ def place(address, names):
                 names[comic] = json.load(response).get("title")
         except (OSError, ValueError, AttributeError):
             pass
-    return "reading {0} page {1} (#{2})".format(names[comic] or comic, found.group(2), parts.fragment)
+    return "reading {0}{1} (#{2})".format(names[comic] or comic, " page " + page if page else "", parts.fragment)
 
 
-def heartbeat_line(pid, address, names, proc="/proc"):
+def heartbeat_line(pid, address, names, proc="/proc", turned=None):
     found = processes(proc)
     family = under(pid, found)
     each = ", ".join("{0} {1}".format(found[one][0], megabytes(found[one][2])) for one in family)
@@ -387,7 +410,7 @@ def heartbeat_line(pid, address, names, proc="/proc"):
     swap = memory.get("SwapTotal", 0) - memory.get("SwapFree", 0)
     return "memory: {0} ({1} in all); {2} available, swap {3} of {4} used; {5}".format(
         each, megabytes(sum(found[one][2] for one in family)), megabytes(memory.get("MemAvailable", 0)),
-        megabytes(swap), megabytes(memory.get("SwapTotal", 0)), place(address, names))
+        megabytes(swap), megabytes(memory.get("SwapTotal", 0)), place(address, names, turned))
 
 
 def heartbeat(app, every=60):
@@ -395,7 +418,8 @@ def heartbeat(app, every=60):
     while True:
         #never stops for an error: a heartbeat that died quietly would look like a machine that froze
         try:
-            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, names)), flush=True)
+            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, names, turned=app._turned)),
+                  flush=True)
         except Exception as error:
             print("{0}: heartbeat failed: {1!r}".format(APP, error), flush=True)
         time.sleep(every)
@@ -474,11 +498,17 @@ class App:
         self._served = None
         self._port = None
         self._address = None
+        self._turned = None
 
     def seen(self, address):
         #where the page is now (KEY_SCRIPT), for the heartbeat
         if isinstance(address, str):
             self._address = address
+
+    def turned(self, comic, position):
+        #the place the reader saved as it read (KEY_SCRIPT), for the heartbeat
+        if isinstance(comic, str) and isinstance(position, int) and not isinstance(position, bool):
+            self._turned = (comic, position)
 
     def current(self):
         shown = {key: self._settings.get(key, "") for key in ("mode", "library", "remote", "flash_player")}

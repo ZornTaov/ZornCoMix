@@ -222,11 +222,30 @@ def test_the_heartbeat_names_the_comic_or_keeps_its_id_when_the_reader_cannot_be
     assert window.place("http://my-nas:8082/", names) == "at http://my-nas:8082/"
 
 
+def test_the_heartbeat_follows_the_place_the_reader_saved_not_the_page_it_opened_at():
+    names = {"e43a744f3f0b": "MyComic", "abc123": "Other"}
+    #opened at page 1, read on to page 40: the address never changes, the saves do
+    assert window.place("http://my-nas:8082/#/read/e43a744f3f0b/1", names, ("e43a744f3f0b", 39)) == \
+        "reading MyComic page 40 (#/read/e43a744f3f0b/1)"
+    #the address without its page, as the reader leaves it once a comic is open
+    assert window.place("http://my-nas:8082/#/read/e43a744f3f0b", names, ("e43a744f3f0b", 0)) == \
+        "reading MyComic page 1 (#/read/e43a744f3f0b)"
+    #a save from the comic before is not this one's page
+    assert window.place("http://my-nas:8082/#/read/abc123", names, ("e43a744f3f0b", 39)) == \
+        "reading Other (#/read/abc123)"
+    #tried at random: nothing saved yet
+    assert window.place("http://my-nas:8082/#/read/abc123/try", names) == "reading Other (#/read/abc123/try)"
+
+
 def test_the_page_tells_the_app_where_it_is():
     app = window.App(dict(window.DEFAULTS))
     app.seen("http://my-nas:8082/#/read/abc/1")
     app.seen(None)
     assert app._address == "http://my-nas:8082/#/read/abc/1"
+    app.turned("abc", 41)
+    app.turned("abc", "42")
+    app.turned("abc", True)
+    assert app._turned == ("abc", 41)
 
 
 def test_the_server_half_never_needs_pywebview():
