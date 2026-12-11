@@ -55,8 +55,38 @@ def files_under(staging):
 def is_page(path):
     #what a program can leave that is a page: a picture, or a video or flash file, which the folder keeps as
     #the page and an archive holds a stand-in for. a note (.txt and the like) is not taken: a program's own
-    #text files are logs and readmes far more often than pages
+    #text files are logs and readmes far more often than pages. a stand-in note is the one exception, which
+    #is_stand_in asks of the file itself
     return bool(PAGE_TYPES.search(path) or video_types.search(path) or flash_types.search(path))
+
+
+def is_stand_in(full):
+    #a page the program could not get, left as a shortcut note in its place - the kind a scrape leaves for a
+    #page whose comic is a video elsewhere - so the comic's numbering keeps the page, and a copy found later
+    #can take its place. known by what it says, not only its ending: a .url a program keeps for its own use
+    #is not a page
+    if not full.lower().endswith(".url"):
+        return False
+    try:
+        with open(full, "rb") as f:
+            return f.read(32).lstrip(b"\xef\xbb\xbf").startswith(b"[InternetShortcut]")
+    except OSError:
+        return False
+
+
+def own_order_put_aside(paths, ordered):
+    #the name each page is taken in under: what the program called it, less the number a plugin whose
+    #plugin.json says "order_prefix" puts in front only so its pages sort in order - the comic numbers each
+    #page itself, and kept, it would read 0001_00001_page.png. only when the plugin says so: a site that names
+    #its pages 2005_08_23.jpg would otherwise lose the year. a page in a folder keeps its folder's name, and
+    #when putting the numbers aside would leave two pages one name, they stay
+    if not ordered:
+        return dict((path, path) for path in paths)
+    stripped = [re.sub(r'^\d{1,6}_', '', path) if '/' not in path else path for path in paths]
+    if any(not name or name.startswith('.') for name in stripped) or \
+            len({name.lower() for name in stripped}) < len(stripped):
+        return dict((path, path) for path in paths)
+    return dict(zip(paths, stripped))
 
 
 def is_comicinfo(path):
@@ -126,20 +156,22 @@ def newest(staging, paths):
     return max(paths, key=lambda path: os.path.getmtime(os.path.join(staging, path)))
 
 
-def take_pages(staging, folder, files, cut_short, taken, namer):
+def take_pages(staging, folder, files, cut_short, taken, namer, ordered=False):
     #a program that leaves pages: every picture it wrote, in order. one that sorts its pages into folders
     #keeps that in each page's name, so two folders' 001.jpg are two pages
     infos = sorted((path for path in files if is_comicinfo(path)), key=lambda path: path.count('/'))
     if infos:
         with open(os.path.join(staging, infos[0]), 'rb') as f:
             taken.comicinfo = comicinfo.kept_tags(f.read()) or None
-    pictures = [path for path in files if is_page(path)]
+    pictures = [path for path in files
+                if is_page(path) or is_stand_in(os.path.join(staging, path.replace('/', os.sep)))]
     if cut_short and pictures:
         last = newest(staging, pictures)
         pictures.remove(last)
         taken.dropped.append((last, HALF_WRITTEN))
+    called = own_order_put_aside(pictures, ordered)
     for path in pictures:
-        what, source = path.replace('/', ' - '), os.path.join(staging, path.replace('/', os.sep))
+        what, source = called[path].replace('/', ' - '), os.path.join(staging, path.replace('/', os.sep))
         if namer.already_held(what, source=source):
             taken.held += 1
             continue
@@ -263,7 +295,7 @@ def take_in(plugin, folder, metadata, cut_short=False):
     files = files_under(staging)
     namer = Namer(folder)
     if plugin.output == "pages":
-        take_pages(staging, folder, files, cut_short, taken, namer)
+        take_pages(staging, folder, files, cut_short, taken, namer, bool(plugin.manifest.get("order_prefix")))
     else:
         if plugin.output == "chapter-folders":
             found = chapter_folders(staging, files, cut_short, taken)
