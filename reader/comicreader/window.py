@@ -596,11 +596,29 @@ def hook_gtk(window, settings):
             return True
         return False
 
+    #a mouse's back/forward buttons (8 and 9, BTN_SIDE/BTN_EXTRA) are buttons, not keys, and WebKitGTK can hand
+    #them to the page as a plain click, opening whatever card is under the pointer. both press and release are
+    #kept from the page, so no half of a click reaches it, and only a single press moves (a quick double press
+    #also sends a 2BUTTON_PRESS, which would go back twice)
+    def side_button(view, event):
+        if event.button not in (8, 9):
+            return False
+        if event.type == Gdk.EventType.BUTTON_PRESS:
+            if event.button == 8 and view.can_go_back():
+                view.go_back()
+            elif event.button == 9 and view.can_go_forward():
+                view.go_forward()
+        return True
+
     def connect():
         browser = BrowserView.instances[window.uid]
         browser.webview.connect("create", opened)
         #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
         browser.window.connect("key-press-event", history, browser.webview)
+        #on the view itself: a button goes to the widget under the pointer first and up to the window last, by
+        #which time WebKit has already made it a click
+        browser.webview.connect("button-press-event", side_button)
+        browser.webview.connect("button-release-event", side_button)
         return False
 
     GLib.idle_add(connect)
