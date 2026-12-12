@@ -98,6 +98,7 @@ def listed_in(library, where):
 
 def lift_alone(found):
     #a folder holding nothing but one comic of its own name is that comic, not a folder to go into first.
+    #its name as the scraper takes a shelf folder's: My_Comic is the folder of My Comic!
     #nothing but: another comic beside it, or anywhere below it - a spin-off shelved inside the folder of
     #the comic it came from - makes it a folder of comics, and the comic stays in it with the rest. told
     #from the comics already found, so it costs no more reading of the shelf
@@ -109,7 +110,7 @@ def lift_alone(found):
             held[folder] = held.get(folder, 0) + 1
     for comic in found:
         name, place = comic.pop("named", None), comic["place"]
-        if name and place and place.rsplit("/", 1)[-1].lower() == name.lower() and held[place] == 1:
+        if name and place and cbz.plain(place.rsplit("/", 1)[-1]) == cbz.plain(name) and held[place] == 1:
             comic["place"] = place.rsplit("/", 1)[0] if "/" in place else ""
     return found
 

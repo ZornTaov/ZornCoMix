@@ -9,9 +9,9 @@ import os
 import re
 
 from comiclib import metadata as sidecar
-from comiclib.cbz import NEW_SHELF, PAGES_TREE, SHELF, default_path, on_other_shelf, shelf, shelves
+from comiclib.cbz import NEW_SHELF, PAGES_TREE, SHELF, default_path, on_other_shelf, plain, shelf, shelves
 from comiclib.chapters.index import alignment_path, index_path, set_aside
-from comiclib.chapters.packing import chapter_folder, plain
+from comiclib.chapters.packing import chapter_folder
 from comiclib.library import find_comics
 from comiclib.metadata import METADATA_FILE
 from comiclib.pages import PICTURE

@@ -8,9 +8,10 @@ import zipfile
 import pytest
 
 from comiclib import metadata, moving
+from comiclib.cbz import plain
 from comiclib.chapters import packing
 from comiclib.chapters.index import alignment_path, index_path
-from comiclib.chapters.packing import chapter_folder, plain
+from comiclib.chapters.packing import chapter_folder
 from conftest import open_page, read_meta, wait_until, write_index, write_meta
 
 URL = "https://example.com/comic/1/"

@@ -7,7 +7,7 @@ import shutil
 import zipfile
 
 from comiclib import cbz, comicinfo
-from comiclib.cbz import COVER_ENDINGS, shelf
+from comiclib.cbz import COVER_ENDINGS, plain, shelf
 from comiclib.chapters.align import place_recovered, recovered_files
 from comiclib.chapters.index import joined_pages
 from comiclib.chapters.numbering import name_part, numbered
@@ -24,14 +24,6 @@ def tidy_name(text):
     text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', ' ', text or "")
     text = re.sub(r'\s+', ' ', text).strip(' .')
     return text[:70].strip() or "Chapter"
-
-
-def plain(text):
-    #the same name however its words are joined or punctuated: a shelf folder named My_Comic is the folder of
-    #My Comic, and of My Comic!!, whose marks were left off it - read as another comic's, it was given a second
-    #My_Comic inside it. only ascii marks go, since what other scripts write their vowels with is no letter to
-    #python, and a name that is nothing but marks is kept as it is
-    return re.sub(r'[\s!-/:-@\[-`{-~]+', ' ', text).strip().lower() or text.strip().lower()
 
 
 def chapter_folder(folder, metadata, root=None, given=None):
