@@ -180,6 +180,33 @@ def test_videos_and_flash_are_taken_in_as_pages_and_text_is_not(tmp_path):
 NOTE = b"[InternetShortcut]\r\nURL=https://example.com/gone\r\n\r\n[ZornCoMix]\r\nPage=https://example.com/gone\r\n"
 
 
+def test_what_a_program_has_fetched_so_far_is_counted_while_it_runs(tmp_path):
+    def waiting(output, files, chapters=()):
+        folder = tmp_path / output
+        folder.mkdir()
+        for at, (name, body) in enumerate(files.items()):
+            path = folder / intake.STAGING / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+            #in the order they are given, so which is newest does not hang on the clock
+            os.utime(str(path), (1000 + at, 1000 + at))
+            os.utime(str(path.parent), (1000 + at, 1000 + at))
+        plugin = plugins.Plugin("p", str(tmp_path), {"output": output, "command": ["x"]})
+        return intake.waiting(plugin, str(folder), {"chapters": {"list": [{"label": label} for label in chapters]}})
+
+    #loose pages and stand-ins, but not a page still being written or the program's own notes
+    assert waiting("pages", {"1.png": b"one", "2.url": NOTE, "3.png.writing": b"t", "log.txt": b"x"}) == (2, 0)
+    #whole archives, less a chapter the comic has, which a program resuming from it fetches again
+    assert waiting("chapter-cbz", {"Chapter 1.cbz": b"", "Chapter 2.cbz": b"", "Chapter 3.cbz.part": b""},
+                   chapters=["Chapter 1"]) == (0, 1)
+    #and folders, less the one still being filled
+    assert waiting("chapter-folders", {"Chapter 1/1.png": b"", "Chapter 2/1.png": b"", "Chapter 3/1.png": b""}) \
+        == (0, 2)
+    #nothing staged, as between taking in and the next run
+    plugin = plugins.Plugin("p", str(tmp_path), {"output": "pages", "command": ["x"]})
+    assert intake.waiting(plugin, str(tmp_path / "gone"), {}) == (0, 0)
+
+
 def test_a_stand_in_note_keeps_its_page_s_place(tmp_path):
     #a program that could not get a page leaves a shortcut in its place, numbered like the pages around it;
     #a .url that is not a shortcut, and a program's own notes, are still left out

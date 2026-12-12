@@ -12,6 +12,7 @@ from comiclib import exits, intake, plugins, pluginsetup
 from comiclib.batch import kill_tree, own_group
 from comiclib.cbz import update as update_archive
 from comiclib.metadata import METADATA_FILE, now_stamp, read as read_metadata, write as write_metadata
+from comiclib.pages import count as count_pages
 from comiclib.runrecord import max_runs
 
 #how long a program told to stop is given to stop before it is made to
@@ -84,11 +85,6 @@ def ended_change(metadata, said):
     return None
 
 
-def page_count(folder):
-    return len([name for name in os.listdir(folder)
-                if name != METADATA_FILE and os.path.isfile(os.path.join(folder, name))])
-
-
 def record_run(folder, metadata, plugin, state, run, ended=None):
     #the metadata as it is on disk now, so a change made while the program ran is kept, with what this run
     #learned laid over it: where the program got to, the chapters it added, and the run itself. ended is the
@@ -98,7 +94,7 @@ def record_run(folder, metadata, plugin, state, run, ended=None):
     fresh["generator_version"] = plugin.version
     fresh["updated"] = now_stamp()
     kept = fresh.setdefault("state", {})
-    kept.update(page_count=page_count(folder), completed=run["completed"], plugin=state)
+    kept.update(page_count=count_pages(folder), completed=run["completed"], plugin=state)
     if metadata.get("chapters") is not None:
         fresh["chapters"] = metadata["chapters"]
     history = fresh.setdefault("history", {})

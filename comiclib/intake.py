@@ -315,6 +315,31 @@ def take_in(plugin, folder, metadata, cut_short=False):
     return taken
 
 
+def waiting(plugin, folder, metadata):
+    #(pages, chapters) the program has left in staging so far, for showing how far a run has got while it
+    #goes: nothing is taken in until the program ends, which for a long catch-up is hours. asked every couple
+    #of seconds, of files still being written, so no archive is opened and what is there is only counted -
+    #chapters as chapters, since how many pages are in them is not known until they are taken in
+    staging = staging_folder(folder)
+    files = files_under(staging)
+    if plugin.output == "pages":
+        return sum(1 for path in files if is_page(path)
+                   or is_stand_in(os.path.join(staging, path.replace('/', os.sep)))), 0
+    if plugin.output == "chapter-folders":
+        folders = {os.path.dirname(path) for path in files if is_page(path)} - {""}
+        if folders:
+            #the one written to last is the one the program is still filling
+            try:
+                folders.discard(max(folders, key=lambda where: os.path.getmtime(os.path.join(staging, where))))
+            except OSError:
+                pass
+        labels = {os.path.basename(where) for where in folders}
+    else:
+        labels = {os.path.splitext(os.path.basename(path))[0] for path in files if ARCHIVES.search(path)}
+    #a program resuming from the last chapter it got fetches that one again, and it is not taken twice
+    return 0, len(labels - {chapter.get("label") for chapter in (metadata.get("chapters") or {}).get("list") or []})
+
+
 def record_chapters(folder, metadata, new):
     #the chapters just taken in, added to the comic's list, each running until the next one starts. False
     #when the comic's files cannot say which is which page - a file put in by hand with no number - since

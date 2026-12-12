@@ -20,7 +20,7 @@ from comiclib.cookies import as_args
 from comiclib.exits import USAGE
 from comiclib.library import Comic, find_comics
 from comiclib.metadata import METADATA_FILE, settings_to_argv, write_json
-from comiclib.pages import count as folder_pages
+from comiclib.pages import holds_nothing
 from comiclib.paths import config_folder
 from comiclib.web.edits import rewind_command
 from comiclib.web.uploads import Refused, mark_queued, place
@@ -428,7 +428,7 @@ class Runner:
                 listing, every = listings.get(comic.name), cuts.get(comic.name)
                 if not (listing or every):
                     continue
-                if not folder_pages(comic.folder):
+                if holds_nothing(comic.folder):
                     #a comic that saved nothing leaves nothing behind but the note we just wrote, which
                     #would otherwise make the folder look like a comic that is already in the library
                     try:
@@ -482,7 +482,7 @@ class Runner:
             for comic in job.comics:
                 #a comic that took nothing in leaves only the metadata just written, which would make the
                 #folder look like a comic already in the library and refuse it being added again
-                if not comic.ok and not folder_pages(comic.folder):
+                if not comic.ok and holds_nothing(comic.folder):
                     try:
                         os.remove(os.path.join(comic.folder, METADATA_FILE))
                         os.rmdir(comic.folder)

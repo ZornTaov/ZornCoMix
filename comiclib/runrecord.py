@@ -7,6 +7,7 @@ import sys
 from comiclib.cbz import named_path
 from comiclib.exits import INTERRUPTED as EXIT_INTERRUPTED, OK as EXIT_OK
 from comiclib.metadata import METADATA_FILE as metadata_file, SCHEMA, load, now_stamp, write_json
+from comiclib.pages import count as count_pages
 
 #how many run records to keep. a monthly updater would otherwise grow this file forever; the first run is
 #always kept, since it is the one that says how the comic was originally scraped
@@ -200,7 +201,7 @@ def metadata_save(args, folder, *, scrape_state, run_id, run_start, stop_reason,
             "site": resume_url.split('/')[2] if resume_url and '//' in resume_url else None,
             #pages present in the folder, not saves made: a resume re-saves its starting page, so summing
             #the runs would count the overlap twice
-            "page_count": len([f for f in os.listdir(folder) if f != metadata_file]),
+            "page_count": count_pages(folder),
             "completed": completed,
             #the xpaths that actually matched this site, handy if the automatic search ever stops finding
             #them. a run that found nothing keeps whatever an earlier run discovered

@@ -34,6 +34,24 @@ def status():
     return dict(line.split("|", 1) for line in done.stdout.strip().splitlines())
 
 
+@pytest.mark.parametrize("got, says", [
+    ("gained: 8", "+8 · 5s"), ("gained: 0, chapters_waiting: 1", "1 chapter waiting · 5s"),
+    ("gained: 2, chapters_waiting: 3", "+2 · 3 chapters waiting · 5s"), ("gained: 0", "5s"),
+])
+def test_a_running_comic_says_what_it_has_got_so_far(got, says):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not on PATH, so the page's own function cannot be run")
+    with open(os.path.join(PROJECT, "web_page", "js", "running.js"), encoding="utf-8") as f:
+        code = f.read()
+    line = code[code.index("function comicLine(c)"):code.index("function historyItem(j)")]
+    script = ("const esc = (text) => text, clock = (seconds) => seconds + 's';\n{0}\n"
+              "console.log(comicLine({{name: 'MyComic', state: 'running', elapsed: 5, {1}}}));").format(line, got)
+    done = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, "node could not run it: " + done.stderr[:400]
+    assert '<span class="num">{0}</span>'.format(says) in done.stdout, done.stdout
+
+
 def test_a_primed_comic_does_not_claim_to_be_up_to_date(status):
     assert "up to date" not in status["primed"] and "primed" in status["primed"], status["primed"]
     assert status["primed"].endswith("waiting"), status["primed"]
