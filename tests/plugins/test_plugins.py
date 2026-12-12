@@ -177,6 +177,41 @@ def test_videos_and_flash_are_taken_in_as_pages_and_text_is_not(tmp_path):
     assert not (folder / "notes.txt").exists()
 
 
+NOTE = b"[InternetShortcut]\r\nURL=https://example.com/gone\r\n\r\n[ZornCoMix]\r\nPage=https://example.com/gone\r\n"
+
+
+def test_a_stand_in_note_keeps_its_page_s_place(tmp_path):
+    #a program that could not get a page leaves a shortcut in its place, numbered like the pages around it;
+    #a .url that is not a shortcut, and a program's own notes, are still left out
+    folder = staged(tmp_path, {}, {"0001_a.png": b"one", "0002_gone.url": NOTE, "0003_b.png": b"three",
+                                   "links.url": b"just some text", "notes.txt": b"a log"})
+    plugin = plugins.Plugin("p", str(tmp_path), {"output": "pages", "command": ["x"]})
+    taken = intake.take_in(plugin, str(folder), {})
+    assert taken.pages == ["0001_0001_a.png", "0002_0002_gone.url", "0003_0003_b.png"]
+    assert (folder / "0002_0002_gone.url").read_bytes() == NOTE
+
+
+def test_a_plugin_s_own_order_number_is_put_aside_when_it_says_so(tmp_path):
+    folder = staged(tmp_path, {"0001_2005-08-20.jpg": b"held"},
+                    {"00002_2005-08-23.jpg": b"two", "00003_gone.url": NOTE, "00004_2005-08-30.jpg": b"four"})
+    plugin = plugins.Plugin("p", str(tmp_path), {"output": "pages", "command": ["x"], "order_prefix": True})
+    taken = intake.take_in(plugin, str(folder), {})
+    assert taken.pages == ["0002_2005-08-23.jpg", "0003_gone.url", "0004_2005-08-30.jpg"]
+
+
+def test_a_name_that_starts_with_a_number_keeps_it_unless_the_plugin_says_otherwise(tmp_path):
+    #a site naming its pages by date: the year is no order number
+    folder = staged(tmp_path, {}, {"2005_08_23.jpg": b"one", "2005_08_25.jpg": b"two"})
+    plugin = plugins.Plugin("p", str(tmp_path), {"output": "pages", "command": ["x"]})
+    assert intake.take_in(plugin, str(folder), {}).pages == ["0001_2005_08_23.jpg", "0002_2005_08_25.jpg"]
+
+
+def test_order_numbers_stay_when_putting_them_aside_would_leave_two_pages_one_name(tmp_path):
+    folder = staged(tmp_path, {}, {"001_page.png": b"one", "002_page.png": b"two"})
+    plugin = plugins.Plugin("p", str(tmp_path), {"output": "pages", "command": ["x"], "order_prefix": True})
+    assert intake.take_in(plugin, str(folder), {}).pages == ["0001_001_page.png", "0002_002_page.png"]
+
+
 # ---------------- the plugin saying the comic is complete ----------------
 def with_ended(folder, body):
     #the example plugin with an ended() of a test's own: what a plugin for a site that says a series is
