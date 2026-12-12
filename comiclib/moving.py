@@ -248,7 +248,7 @@ def lift(folder, root, where):
     return {"folder": folder, "root": root, "name": relative(folder, root), "to": relative(folder, root),
             "new_folder": folder, "inside": [], "moves": moves, "stays": [], "metadata": metadata,
             "archive": archive, "archive_to": None, "chapters_to": outer, "index": None, "index_to": None,
-            "retell": False}
+            "missing": False, "retell": False}
 
 
 def renames(moves):
@@ -414,12 +414,17 @@ def plan(folder, root, into, max_depth=5, rename=None):
                 raise Refused("{0} used to be there, and its index still goes by that place's name. Move or rename "
                               "that one first, which gives its index a name of its own, or choose another "
                               "place".format(other.name))
+    #an archive the settings name that is not there, for a comic not in chapters, whose one archive is given up
+    #once they are packed. sorted into an author's folder by hand, most often, and never noticed on a comic
+    #that has ended, which no update looks at: the pages would go, and the archive stay behind unsaid
+    missing = stored and not held and settings.get("cbz") is not False and not os.path.isfile(archive)
     #the name is in every archive's ComicInfo too, which whoever carries this out brings up to date after
     archives = os.path.isfile(archive) or any(what == "chapter archive" for _, _, what in inside)
     return {"folder": folder, "root": root, "name": relative(folder, root), "to": relative(new_folder, root),
             "new_folder": new_folder, "inside": inside, "moves": moves, "stays": stays, "metadata": metadata,
             "archive": archive, "archive_to": archive_to, "chapters_to": chapters_to, "index": index,
-            "index_to": index_to, "retell": name != old and settings.get("cbz") is not False and archives}
+            "index_to": index_to, "missing": bool(missing),
+            "retell": name != old and settings.get("cbz") is not False and archives}
 
 
 def describe(planned):
@@ -436,6 +441,10 @@ def describe(planned):
                 ", and {0} more like it".format(len(steps) - 1) if len(steps) > 1 else ""), False))
     lines += [("{0} stays where it is: {1}".format(relative(path, root), why), True)
               for path, why in planned["stays"]]
+    if planned["missing"]:
+        lines.append(("WARNING: no archive goes along, since there is none at {0}, where the settings say it is. If "
+                      "it is somewhere else, put the archive path right first".format(
+                          relative(planned["archive"], root)), True))
     if planned["index"] and planned["index"] != planned["index_to"]:
         lines.append(("index: {0} -> {1}, in the config folder".format(
             os.path.basename(planned["index"]), os.path.basename(planned["index_to"])), False))

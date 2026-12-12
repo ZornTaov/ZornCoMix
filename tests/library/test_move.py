@@ -380,6 +380,23 @@ def test_a_rename_that_cannot_be_made_whole_is_refused_untouched(library, called
     assert (folder / "0001.png").exists() and (library / "CBZs" / "MyComic.cbz").exists()
 
 
+@pytest.mark.parametrize("into, called", [(None, "Another Name"), ("Uncompressed/SomeAuthor", None)])
+def test_an_archive_not_where_the_settings_say_is_said_before_anything_goes(library, into, called):
+    #put in its author's folder by hand since: on a comic that has ended, no update ever came to miss it
+    folder = comic(library)
+    (library / "CBZs" / "TheirAuthor").mkdir()
+    os.rename(str(library / "CBZs" / "MyComic.cbz"), str(library / "CBZs" / "TheirAuthor" / "MyComic.cbz"))
+    said = moving.describe(moving.plan(str(folder), str(library), into, rename=called))
+    assert [text for text, noticed in said if noticed and "none at CBZs/MyComic.cbz" in text], said
+    #one that keeps no archive, or has its chapters' instead, misses nothing
+    meta = read_meta(folder)
+    meta["settings"]["cbz"] = False
+    write_meta(folder, meta)
+    assert not any(noticed for _, noticed in moving.describe(moving.plan(str(folder), str(library), into, rename=called)))
+    packed = chaptered(library, where="Packed", shelf="CBZs/Packed", cbz_path="CBZs/Packed.cbz")
+    assert not any(noticed for _, noticed in moving.describe(moving.plan(str(packed), str(library), into, rename=called)))
+
+
 def test_a_comic_with_no_archive_is_not_renamed_onto_another_ones(library):
     folder = comic(library, archive=None)
     (library / "CBZs" / "Archived.cbz").write_bytes(b"another")
