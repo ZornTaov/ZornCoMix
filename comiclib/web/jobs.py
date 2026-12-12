@@ -236,7 +236,8 @@ class Runner:
             self.waiting = [job for job in self.waiting if job.id != job_id]
             return len(self.waiting) != before
 
-    def submit_update(self, names, why):
+    def submit_update(self, names, why, asked=False):
+        #asked: started by somebody pressing Update on the page, rather than by the clock, a file or an edit
         names = list(names or [])
 
         def work(job):
@@ -248,6 +249,13 @@ class Runner:
             job.comics = runnable
             if not runnable:
                 return 0
+            #the limit is there so one comic that hangs does not hold up every comic behind it. one comic
+            #asked for by itself has none behind it, and may have hundreds of pages to catch up on: cut off
+            #every half hour, it had to be started again by hand until it was done. it runs until it is done,
+            #as a new comic does, and can be stopped here. counted after the names are matched, since one
+            #name can be a wildcard for a whole group
+            if asked and names and len(runnable) == 1:
+                chosen.timeout = 0
             return run_batch(comics, runnable, chosen)
 
         if not names:

@@ -397,6 +397,10 @@ paths:
     post:
       tags: [Running]
       summary: Queue an update of named comics, or the whole library
+      description: >
+        Each comic is stopped once it has run for the `timeout` setting, except when the
+        names come to exactly one comic to update: that one runs until it is done, or
+        until `/api/stop`.
       requestBody:
         required: true
         content:

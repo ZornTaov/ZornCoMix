@@ -247,7 +247,7 @@ def make_handler(runner, args, tee):
 
             if path == "/api/update":
                 names = [str(name) for name in body.get("names") or []]
-                job = runner.submit_update(names, "Started from the web page")
+                job = runner.submit_update(names, "Started from the web page", asked=True)
                 self.reply({"queued": job.id, "label": job.label})
             elif path == "/api/add" and body.get("scraper"):
                 status, result = add_with_plugin(body, runner, with_config(args))

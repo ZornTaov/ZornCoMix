@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from conftest import console_errors, open_page, read_meta, wait_until
+from conftest import console_errors, open_page, read_meta, wait_until, write_meta
 from test_plugins import URL, install
 
 
@@ -110,6 +110,32 @@ def test_what_a_running_plugin_has_fetched_is_shown_before_it_is_taken_in(librar
     assert page.wait_idle(60), "the stop never took"
     #stopped before any page was taken in, and kept: the next run takes in what is waiting
     assert read_meta(library / "Uncompressed" / "MyComic")["settings"]["scraper"] == "example"
+
+
+def test_one_comic_updated_by_itself_has_no_time_limit(library, config, web):
+    #a program that takes longer than the limit: let finish when its comic is the only one asked for, and
+    #stopped as ever among others, by a wildcard that takes in others, or after an edit
+    install(config, command=["{python}", "-c", "import time; time.sleep(6)"])
+    for name in ("One", "Two"):
+        write_meta(library / "Uncompressed" / "Group" / name,
+                   {"schema": 2, "settings": {"url": URL, "output": "Uncompressed/Group/" + name, "cbz": False,
+                                              "scraper": "example", "plugin": {"chapters": 1, "pages": 1}}})
+    page = web(extra=("--timeout", "3", "--jobs", "2"))
+
+    def counts(path, body):
+        code, answer = page.call(path, body)
+        assert code == 200, answer
+        state = page.wait_idle(120)
+        assert state, "the update never finished"
+        return state["history"][0]["counts"]
+
+    one, two = "Uncompressed/Group/One", "Uncompressed/Group/Two"
+    assert counts("/api/update", {"names": [one]}) == {"ok": 1}
+    assert counts("/api/update", {"names": [one, two]}) == {"failed": 2}
+    assert counts("/api/update", {"names": ["Uncompressed/Group/*"]}) == {"failed": 2}
+    updated = page.call("/api/comic?name=" + one)[1]["updated"]
+    assert counts("/api/settings", {"name": one, "updated": updated, "update_after": True,
+                                    "settings": {"plugin": {"chapters": 2}}}) == {"failed": 1}
 
 
 # ---------------- the page ----------------
