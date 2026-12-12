@@ -491,9 +491,10 @@ def make_handler(runner, args, tee):
                 else:
                     #planned now as well as when its turn comes, so a move that cannot be made is said at
                     #once rather than queued to fail
-                    status, result = preview_move(args, comic, body.get("into"))
+                    into, rename = body.get("into"), body.get("rename")
+                    status, result = preview_move(args, comic, into, rename)
                     if status == 200 and not body.get("dry_run"):
-                        job = runner.submit_move(name, body.get("into"))
+                        job = runner.submit_move(name, into, rename)
                         result.update(queued=job.id, label=job.label)
                     self.reply(result, status)
             elif path == "/api/rewind":

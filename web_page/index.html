@@ -158,7 +158,7 @@
           <code>Uncompressed/Manga/</code> have their archives in <code>Manga/</code>, beside the archive folder,
           instead of in it. To use a different archive folder, write both:
           <code>Comic = Shelves/Comic</code> sends <code>Uncompressed/Comic/</code> to <code>Shelves/Comic/</code>.
-          Add comics and Move to another folder both offer these shelves.</div></div>
+          Add comics and Move or rename both offer these shelves.</div></div>
       <div class="field"><label for="c-max_depth">Folders deep</label>
         <span><input type="number" id="c-max_depth" min="1" style="width:80px"> when looking for comics
           <span class="muted" id="c-max_depth-note"></span></span></div>
@@ -399,15 +399,21 @@
           <div class="note">A picture the site shows where a page will be once it is out, as on an address filled a
             day at a time. Never saved: an update stops there and starts from it next time. Its address, from the
             browser's Copy image address; several put apart with spaces.</div></div>
-      <details id="edit-move-box"><summary>Move to another folder</summary>
+      <details id="edit-move-box"><summary>Move or rename</summary>
         <div class="field move-field">
           <label for="e-move-into">Move into</label>
           <input type="text" id="e-move-into" spellcheck="false" list="e-move-places" placeholder="Uncompressed/SomeAuthor">
           <datalist id="e-move-places"></datalist>
-          <div class="note">A folder inside the library, made if it is not there. The comic keeps its name; its
+          <div class="note">The folder the comic goes in, inside the library and made if it is not there. Its
             archive or chapter archives move to the matching place on the archive shelf, and its record of which
-            page is which goes with it. Left as the folder it is in, chapter archives in a folder of the comic's
-            name inside another of its name come up into the outer one.</div>
+            page is which goes with it. Left as the folder it is in with the name left too, chapter archives in a
+            folder of the comic's name inside another of its name come up into the outer one.</div>
+        </div>
+        <div class="field move-field">
+          <label for="e-move-name">Called</label>
+          <input type="text" id="e-move-name" spellcheck="false">
+          <div class="note">The comic's own folder. Given another name, its archives are named to match, and the
+            new name is written into each archive's ComicInfo after.</div>
         </div>
         <div class="move-plan" id="e-move-plan" hidden></div>
         <div class="row move-row">

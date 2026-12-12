@@ -393,7 +393,9 @@ class Library:
             #recently updated
             self.store.saw({comic["id"]: len(self.stream(comic)["pages"]) for comic in found})
             self.move_places(found)
-            self.neighbours = series_neighbours([self.summary(comic, None) for comic in found])
+            summaries = [self.summary(comic, None) for comic in found]
+            self.neighbours = series_neighbours(summaries)
+            self.carry_names(found, summaries)
             self.scanned = time.time()
             return True
         finally:
@@ -454,6 +456,13 @@ class Library:
         def rel(path):
             return os.path.relpath(path, library).replace(os.sep, "/")
 
+        #another comic can be where one moved from: a second copy started under the name the first gave up. a
+        #comic found at its new place before has had its old place's things already, and what is kept there
+        #since is the other's. only a comic seen at its new place for the first time takes what is there
+        known = self.store.growth()
+        ids = {comic["id"] for comic in found} | {comic["parent"] for comic in found if comic.get("parent")}
+        places = {rel(os.path.dirname(comic["sources"][0])) for comic in found}
+
         renamed, followed = {}, []
         for comic in found:
             records = comic.get("moves")
@@ -474,12 +483,15 @@ class Library:
                 targets.append((comic["parent"], here))
                 shelf = rel(os.path.dirname(comic["sources"][0]))
                 for old in earlier(shelf):
+                    if comic["id"] in known and old in places:
+                        continue
                     if self.store.carry_cover("folder:" + old, "folder:" + shelf):
                         break
             for new, path in targets:
                 #a comic whose archives were renamed where it stands names its own folder as where it moved
                 #from and to, which is not somewhere else it was
-                olds = [old for old in (ident(old) for old in earlier(path)) if old != new]
+                olds = [old for old in (ident(old) for old in earlier(path))
+                        if old != new and not (comic["id"] in known and old in ids)]
                 if not olds or new in renamed.values():
                     continue
                 renamed.update((old, new) for old in olds)
@@ -491,6 +503,25 @@ class Library:
                         break
         if followed:
             self.follow_covers(renamed, followed, library)
+
+    def carry_names(self, found, summaries):
+        #a comic the scraper gave another name: what is kept for its chapters together is kept by the series
+        #its ComicInfo says, so it is carried once the ComicInfo says the new name - written a moment after the
+        #rename - and only when no other comic goes by the old one, whose it would be
+        named = {summary["series"] for summary in summaries if summary["series"]}
+        #newest first, each once however many chapters the comic has
+        names = {}
+        for comic, summary in zip(found, summaries):
+            if not comic.get("folder") or summary["series"] != os.path.basename(comic["folder"]):
+                continue
+            for step in [step for record in reversed(comic.get("moves") or []) for step in record]:
+                old = (step.get("from") or "").rsplit("/", 1)[-1]
+                if step.get("what") == "pages" and old and old not in named:
+                    names[(old, summary["series"])] = True
+        for old, new in names:
+            self.store.carry_series(old, new)
+        if names:
+            self.chosen = self.store.covers()
 
     def follow_covers(self, renamed, followed, library):
         #a cover is kept by what it is a cover of, but can say which comic its page is from, and where on the

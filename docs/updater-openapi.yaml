@@ -1151,23 +1151,30 @@ paths:
   /api/move:
     post:
       tags: [Library]
-      summary: Preview or execute moving a comic to another folder
+      summary: Preview or execute moving a comic to another folder, giving it another name, or both
       description: >-
-        Given the folder the comic is already in, its pages stay, and chapter archives in a folder of its name
-        inside another of its name come up into the outer one; with none to bring up it is refused.
+        Given the folder the comic is already in and no other name, its pages stay, and chapter archives in a
+        folder of its name inside another of its name come up into the outer one; with none to bring up it is
+        refused. A comic given another name has its archives renamed to match, and a comicinfo job is queued
+        after it that writes the name into each archive's ComicInfo.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name, into]
+              required: [name]
               properties:
                 name:
                   type: string
                 into:
                   type: string
-                  description: Destination folder
+                  description: >-
+                    Destination folder, inside the library; empty is the top of it. Left out with a rename
+                    given, the comic stays in the folder it is in
+                rename:
+                  type: string
+                  description: The comic's new name, a folder name with no path; left out or empty keeps its name
                 dry_run:
                   type: boolean
                   description: Preview only, do not queue the move
