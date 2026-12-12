@@ -1705,6 +1705,14 @@ components:
           enum: [waiting, running, ok, failed, stopped]
         gained:
           type: integer
+          description: >
+            Pages gained. While running, includes loose pages a plugin's program has
+            fetched and the updater has not taken in yet
+        chapters_waiting:
+          type: integer
+          description: >
+            Chapters a plugin's program has fetched and the updater has not taken in
+            yet (present while running, when there are any)
         elapsed:
           type: integer
         detail:

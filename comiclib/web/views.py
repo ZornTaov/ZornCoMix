@@ -8,7 +8,7 @@ import sys
 import time
 
 from comiclib import metadata as sidecar, plugins, runlogs, useragent
-from comiclib.batch import describe
+from comiclib.batch import describe, gained_so_far
 from comiclib.cbz import default_shelf
 from comiclib.chapters.index import reaches_newest, read_index
 from comiclib.chapters.numbering import numbered
@@ -28,12 +28,16 @@ def comic_view(comic, live):
         state = "running"
     else:
         state = "ok" if comic.ok else "failed"
+    chapters = 0
     if state == "running" and live:
-        gained = max(folder_pages(comic.folder) - comic.before, 0)
+        gained, chapters = gained_so_far(comic)
         elapsed = time.time() - comic.started_at
     else:
         gained, elapsed = comic.gained, comic.elapsed
     view = {"name": comic.name, "state": state, "gained": gained, "elapsed": round(elapsed)}
+    if chapters:
+        #fetched by a plugin's program and not yet taken in, so their pages are not counted yet
+        view["chapters_waiting"] = chapters
     if state in ("ok", "failed", "stopped"):
         view["detail"] = describe(comic)
     if state == "running":

@@ -90,6 +90,28 @@ def test_a_plugin_comics_settings_are_its_plugins(library, config, web):
     assert "waittime" not in settings
 
 
+@pytest.mark.parametrize("output, gained, chapters", [("pages", 2, None), ("chapter-cbz", 0, 1)])
+def test_what_a_running_plugin_has_fetched_is_shown_before_it_is_taken_in(library, config, web, output, gained,
+                                                                          chapters):
+    #the program leaves its first chapter's two pages and then dawdles, so nothing is taken in meanwhile
+    install(config, output=None if output == "chapter-cbz" else output, extra=("--slow", "60"))
+    page = web(extra=("--progress", "1"))
+    code, answer = page.call("/api/add", {"scraper": "example", "rows": [{"folder": "MyComic", "url": URL}],
+                                          "plugin": {"chapters": 2}})
+    assert code == 200, answer
+
+    def now():
+        comics = (page.call("/api/state")[1]["current"] or {}).get("comics") or [{}]
+        return comics[0].get("gained"), comics[0].get("chapters_waiting")
+
+    wait_until(lambda: now() == (gained, chapters), limit=60, why="it never showed what was fetched")
+    page.wait_said("+2 page(s))" if output == "pages" else ", 1 chapter(s) waiting)")
+    page.call("/api/stop", {})
+    assert page.wait_idle(60), "the stop never took"
+    #stopped before any page was taken in, and kept: the next run takes in what is waiting
+    assert read_meta(library / "Uncompressed" / "MyComic")["settings"]["scraper"] == "example"
+
+
 # ---------------- the page ----------------
 def visible(browser, element_id):
     return browser.execute_script(
