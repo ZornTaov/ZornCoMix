@@ -26,6 +26,15 @@ incomplete and by Ctrl+, after. The reader's page is the same as in a browser: w
 key, a script's `window.open` sent on (WebKitGTK leaves it unhandled), flash given to a native player where
 32-bit WebKit cannot run Ruffle - it adds from outside. pywebview is imported only when a window is made.
 
+The one thing the page has for the app alone is a page's right-click menu (`pagemenu.ts`), drawn only where
+pywebview is, since its window turns the engine's own menu off. What a page served over http may not do is done by
+`comicreader/handoff.py`, through the window's `js_api`: a picture on the clipboard as its file, and a still one's
+pixels too (a moving picture's never, or a paste could take one frame of it), and a page given to a program named in
+the settings' `send_to`. The page says only which comic and page; the address, the file and the command are worked
+out on the app's side, so a reader running elsewhere never says what this machine runs. On Linux a copy is answered
+by the app itself, so it goes when the app closes; every clipboard kind has to be offered in one call, since on
+Wayland each call replaces the offer before.
+
 Its suite runs apart: `cd reader && python -m pytest` (offline, a couple of seconds; `reader/pytest.ini`
 makes it its own root) and `npm test` in `reader/web`. `tests/test_contract.py` there checks what it
 relies on comiclib for, so **run it after any comiclib change**. Build with
