@@ -10,6 +10,7 @@ import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
+import { closePageMenu, inApp, openPageMenu, pageAtElement } from "./pagemenu";
 
 const CACHE = 24;
 
@@ -71,6 +72,8 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       img.decoding = "async";
       img.draggable = false;
       img.alt = `page ${n + 1}`;
+      // which page it is, for the menu on it (pagemenu.ts)
+      img.dataset.n = String(n);
       img.src = api.pageUrl(comic.id, n, comic.pages[n].v);
       // its own size only known once it is here
       img.addEventListener("load", recheckEnlarged);
@@ -385,6 +388,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     if (!picture.isConnected || !wanted()) return;
     const info = comic.pages[n];
     if (info.w && info.h) embed.element.style.setProperty("--aspect", String(info.w / info.h));
+    embed.element.dataset.n = String(n);
     picture.replaceWith(embed.element);
     embed.start(() => {
       gaveUp.add(n);
@@ -410,6 +414,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     let host = at;
     if (!at.classList.contains("strip-page") && !at.classList.contains("standin-page")) {
       host = el("div", "standin-page");
+      host.dataset.n = String(n);
       picture.replaceWith(host);
       host.append(picture);
     }
@@ -879,6 +884,24 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     pan() {},
   }, true);
 
+  // a right click in the app, for the page under it. looked up by where it was rather than by the event's own
+  // target, which is the whole stage while a finger is captured there. beside a page it is for the first one
+  // on screen: a flash movie keeps the right click for Ruffle's own menu, so its page's is had from its side
+  const pageMenu = async (event: MouseEvent) => {
+    if (!inApp()) return;
+    const { clientX: x, clientY: y } = event;
+    const under = document.elementFromPoint(x, y);
+    if (under?.closest(".embed-flash")) return;
+    event.preventDefault();
+    const n = pageAtElement(under) ?? shown[view][0];
+    // asked of a plain picture too: the answer has the address that ends in its name
+    const found = await standInOf(n);
+    const box = reader.getBoundingClientRect();
+    await openPageMenu(reader, x - box.left, y - box.top, { id: comic.id, n, title: comic.title, found }, notify);
+  };
+  stage.addEventListener("contextmenu", pageMenu);
+  strip.addEventListener("contextmenu", pageMenu);
+
   // where the spread's own corner is on the screen, unzoomed: what zooming is measured from. read from its
   // place in the stage, which a transform does not move
   function corner() {
@@ -1117,6 +1140,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     clearStrip();
     window.removeEventListener("keydown", keys);
     closeGoto();
+    closePageMenu();
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", closing);
     portrait.removeEventListener("change", turned);

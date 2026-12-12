@@ -220,23 +220,38 @@ def create_app(config=None, scan_in_background=True):
     @app.get("/api/comics/{comic_id}/pages/{n}/standin")
     def standin(comic_id: str, n: int):
         #what a page standing in for a video, a flash page or a link is standing in for, so tapping it can
-        #open the real thing
-        comic, each, _, _ = page_of(comic_id, n)
+        #open the real thing. direct is the address to give someone for the file itself, video or picture,
+        #ending in its name
+        comic, each, _, numbered = page_of(comic_id, n)
         name = posixpath.basename(each["entry"])
-        url = "/api/comics/{0}/pages/{1}/original".format(comic_id, n)
+        at = "/api/comics/{0}/pages/{1}".format(comic_id, n)
+        url = at + "/original"
+        picture = "{0}/{1}".format(at, quote(saved_as(each, "image/png" if each.get("media") else None, numbered)))
         #the thing itself, inside an archive someone else made
         if each.get("media") == "link":
-            return {"kind": "link", "address": each["address"], "title": each.get("called"), "name": name}
+            return {"kind": "link", "address": each["address"], "title": each.get("called"), "name": name,
+                    "direct": picture}
         if each.get("media"):
-            return {"kind": each["media"], "name": name, "url": url}
+            return {"kind": each["media"], "name": name, "url": url,
+                    "direct": "{0}/{1}".format(url, quote(saved_as(each, None, numbered)))}
         #or kept in the comic's folder, behind a stand-in the scraper drew
         found = original(comic["folder"], each["entry"]) if each["standin"] or comic["folder"] else None
         if not found:
-            return {"kind": None}
+            return {"kind": None, "direct": picture}
         if found["kind"] == "link":
-            return {"kind": "link", "address": found["address"], "title": found["title"], "name": found["name"]}
-        return {"kind": found["kind"], "name": found["name"],
-                "url": "/api/comics/{0}/pages/{1}/original".format(comic_id, n)}
+            return {"kind": "link", "address": found["address"], "title": found["title"], "name": found["name"],
+                    "direct": picture}
+        return {"kind": found["kind"], "name": found["name"], "url": url,
+                "direct": "{0}/{1}".format(url, quote(saved_as({"entry": found["name"]}, None, numbered)))}
+
+    #a page's file by an address that ends in its name, so a link to a picture can be told from one to the reader.
+    #the number says which page it is; the name is for whoever reads the address, and only has to look like one
+    @app.get("/api/comics/{comic_id}/pages/{n}/original/{name}",
+             summary="A page's video or flash, by an address ending in its name")
+    def original_named(comic_id: str, n: int, name: str, request: Request):
+        if "." not in name:
+            raise HTTPException(404, "no such file")
+        return original_file(comic_id, n, request)
 
     @app.get("/api/comics/{comic_id}/pages/{n}/original")
     def original_file(comic_id: str, n: int, request: Request):
@@ -254,6 +269,13 @@ def create_app(config=None, scan_in_background=True):
         #rather than play
         return FileResponse(found["path"], media_type=found["media"], headers={
             "Content-Disposition": shown_as(saved_as({"entry": found["name"]}, found["media"], numbered))})
+
+    #after standin and original, which would otherwise be taken for names
+    @app.get("/api/comics/{comic_id}/pages/{n}/{name}", summary="A page, by an address ending in its name")
+    def page_named(comic_id: str, n: int, name: str, request: Request):
+        if "." not in name:
+            raise HTTPException(404, "no such file")
+        return page(comic_id, n, request)
 
     def cover_file(target, comic, v):
         #a cover made small for the shelf, kept by what it is a picture of, so a new choice is a new file

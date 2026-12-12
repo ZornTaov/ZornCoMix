@@ -216,6 +216,19 @@ button {
   position: absolute; left: 50%; top: 40%; transform: translateX(-50%);
   background: rgba(0, 0, 0, .78); color: #fff; padding: 10px 18px; border-radius: 20px; pointer-events: none;
 }
+/* a page's right-click menu in the app (pagemenu.ts), and what keeps the reader under it still */
+.page-menu-back { position: absolute; inset: 0; touch-action: none; }
+.page-menu {
+  position: absolute; min-width: 200px; max-width: calc(100% - 8px); max-height: calc(100% - 8px); overflow: auto;
+  display: flex; flex-direction: column; padding: 4px;
+  background: #1f1d1b; color: #eee; border: 1px solid #3a3530; border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5);
+}
+.page-menu button { background: none; border: 0; color: inherit; text-align: left; border-radius: 6px; padding: 9px 12px; }
+.page-menu button:is(:hover, :focus-visible) { background: #2f2b27; outline: none; }
+.page-menu-under { display: flex; flex-direction: column; padding-left: 14px; }
+.page-menu .more::after { content: "▸"; float: right; margin-left: 16px; color: var(--accent); }
+.page-menu .more[aria-expanded="true"]::after { content: "▾"; }
 .menu header, .menu footer {
   position: absolute; left: 0; right: 0;
   background: rgba(18, 17, 16, .92); color: #eee;

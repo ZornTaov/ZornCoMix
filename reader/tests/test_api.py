@@ -153,7 +153,17 @@ def test_a_stand_in_opens_the_video_it_stands_for_and_can_seek_in_it(library, cl
     assert part.headers["content-disposition"] == 'inline; filename="clip.mp4"'
     assert api.get("/api/comics/{0}/pages/5".format(comic["id"])).headers["content-disposition"] == \
         'inline; filename="clip.png"'
-    assert api.get("/api/comics/{0}/pages/0/standin".format(comic["id"])).json() == {"kind": None}
+    page = "/api/comics/{0}/pages/0".format(comic["id"])
+    assert api.get(page + "/standin").json() == {"kind": None, "direct": page + "/page1.png"}
+    #the address to give someone ends in the file's own name, and is the same file
+    assert said["direct"] == said["url"] + "/clip.mp4"
+    part = api.get(said["direct"], headers={"Range": "bytes=0-9"})
+    assert part.status_code == 206 and part.content == video[:10]
+    named = api.get(page + "/page1.png")
+    assert named.status_code == 200 and named.content == api.get(page).content
+    #what is not a file's name is no address
+    assert api.get(page + "/nonsense").status_code == 404
+    assert api.get(said["url"] + "/nonsense").status_code == 404
 
 
 def test_settings_are_kept_for_every_comic_and_for_one(library, client):
