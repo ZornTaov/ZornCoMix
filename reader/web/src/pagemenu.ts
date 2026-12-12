@@ -98,10 +98,16 @@ export function closePageMenu() {
 
 // the menu at (x, y), over `host`. what is behind it takes nothing while it is open: the click that closes it
 // is not one that turns the page. closed by a click rather than a press, since an engine that makes up mouse
-// events after a finger's tap would send them on to the page if the menu had gone at the press
+// events after a finger's tap would send them on to the page if the menu had gone at the press. opened by a finger
+// still down, it takes nothing until `lifted`, and a moment more for what the engine makes up from the lifting:
+// a click there would be on whichever choice opened under the finger
+const SETTLE = 350;
+
 export async function openPageMenu(host: HTMLElement, x: number, y: number, target: Target,
-                                   notify: (text: string) => void) {
+                                   notify: (text: string) => void, lifted?: Promise<void>) {
   closePageMenu();
+  let ready = !lifted;
+  lifted?.then(() => window.setTimeout(() => { ready = true; }, SETTLE));
   const api = window.pywebview?.api ?? {};
   // asked each time: settings opened in between are the app's to change
   const sendTo = await (api.send_names?.().catch(() => []) ?? []);
@@ -154,10 +160,15 @@ export async function openPageMenu(host: HTMLElement, x: number, y: number, targ
 
   menu.append(...choices(target, location.href, api, sendTo, notify).flatMap(button));
   back.append(menu);
-  back.addEventListener("click", (event) => { if (event.target === back) close(); });
+  // caught on its way down, before the choice under it hears of it
+  back.addEventListener("click", (event) => {
+    if (!ready) event.stopImmediatePropagation();
+    else if (event.target === back) close();
+  }, true);
   back.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    if (event.target === back) close();
+    // one opened by a finger is left by the engine's own contextmenu for that finger, however late it comes
+    if (event.target === back && !lifted) close();
   });
   window.addEventListener("keydown", pressed, true);
   host.append(back);

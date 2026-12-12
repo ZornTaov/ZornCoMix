@@ -10,6 +10,7 @@ import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
+import { attachHold } from "./hold";
 import { closePageMenu, inApp, openPageMenu, pageAtElement } from "./pagemenu";
 
 const CACHE = 24;
@@ -887,18 +888,25 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   // a right click in the app, for the page under it. looked up by where it was rather than by the event's own
   // target, which is the whole stage while a finger is captured there. beside a page it is for the first one
   // on screen: a flash movie keeps the right click for Ruffle's own menu, so its page's is had from its side
-  const pageMenu = async (event: MouseEvent) => {
+  const pageMenu = (event: MouseEvent) => {
     if (!inApp()) return;
-    const { clientX: x, clientY: y } = event;
-    const under = document.elementFromPoint(x, y);
-    if (under?.closest(".embed-flash")) return;
+    if (document.elementFromPoint(event.clientX, event.clientY)?.closest(".embed-flash")) return;
     event.preventDefault();
-    const n = pageAtElement(under) ?? shown[view][0];
+    if (holds.some((each) => each.touching())) return;
+    openMenuAt(event.clientX, event.clientY);
+  };
+  // a finger held down, the same; its menu is up before the finger lifts, so it waits for that to be pressed
+  const holds = [stage, strip].map((each) => attachHold(each, (x, y, lifted) => {
+    if (inApp()) openMenuAt(x, y, lifted);
+  }));
+
+  async function openMenuAt(x: number, y: number, lifted?: Promise<void>) {
+    const n = pageAtElement(document.elementFromPoint(x, y)) ?? shown[view][0];
     // asked of a plain picture too: the answer has the address that ends in its name
     const found = await standInOf(n);
     const box = reader.getBoundingClientRect();
-    await openPageMenu(reader, x - box.left, y - box.top, { id: comic.id, n, title: comic.title, found }, notify);
-  };
+    await openPageMenu(reader, x - box.left, y - box.top, { id: comic.id, n, title: comic.title, found }, notify, lifted);
+  }
   stage.addEventListener("contextmenu", pageMenu);
   strip.addEventListener("contextmenu", pageMenu);
 
@@ -1141,6 +1149,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     window.removeEventListener("keydown", keys);
     closeGoto();
     closePageMenu();
+    holds.forEach((each) => each.detach());
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", closing);
     portrait.removeEventListener("change", turned);
