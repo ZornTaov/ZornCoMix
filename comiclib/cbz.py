@@ -4,6 +4,7 @@
 #saying what it is, kept as current as its pages.
 import contextlib
 import os
+import re
 import zipfile
 
 from comiclib import comicinfo
@@ -23,6 +24,15 @@ NEW_SHELF = "Webcomics"
 #covers and the adopter passes over them - one rule, so the two cannot disagree about which is which
 COVER_ENDINGS = (".jpg", ".jpeg", ".png", ".webp", ".gif")
 FOLDER_COVERS = ("cover", "folder", "poster")
+
+
+def plain(text):
+    #the same name however its words are joined or punctuated: a shelf folder named My_Comic is the folder of
+    #My Comic, and of My Comic!!, whose marks were left off it - read as another comic's, it was given a second
+    #My_Comic inside it, and the reader showed it as a folder with one comic in it. only ascii marks go, since
+    #what other scripts write their vowels with is no letter to python, and a name that is nothing but marks is
+    #kept as it is
+    return re.sub(r'[\s!-/:-@\[-`{-~]+', ' ', text).strip().lower() or text.strip().lower()
 
 
 def archive_stems(names):

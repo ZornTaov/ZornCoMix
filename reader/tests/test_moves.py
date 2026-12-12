@@ -136,6 +136,58 @@ def test_each_chapter_keeps_its_place_and_the_chapter_folder_its_cover(library, 
     assert "folder:CBZs/SomeAuthor/MyComic" in covers and "folder:CBZs/MyComic" not in covers, list(covers)
 
 
+def rename(folder, root, called):
+    moving.carry_out(moving.plan(str(folder), str(root), None, rename=called))
+
+
+def retell(library, name):
+    #what the scraper does after a rename: the new name on the end of each chapter archive
+    folder = library / "Uncompressed" / name
+    metadata = json.loads((folder / "mirror_metadata.json").read_text())
+    for chapter in metadata["chapters"]["list"]:
+        path = library / "CBZs" / name / "{0} - c{1:03d} - {2}.cbz".format(name, chapter["number"], chapter["label"])
+        cbz.retag(str(path), str(folder), page_names(folder), comicinfo.about_chapter(str(folder), metadata, chapter, 2))
+
+
+def test_a_renamed_comic_keeps_each_chapters_place_and_what_is_kept_for_its_series(library, make_app):
+    folder = chaptered(library)
+    app = make_app()
+    store = app.state.store
+    second = by_title(app, "Part 2")
+    store.save_progress(second["id"], app.state.library.stream(second)["pages"][1]["key"], 1, 3)
+    store.save_settings("series:MyComic", {"gap": 0})
+    app.state.library.sources.forget(set())
+    rename(folder, library, "Another Name")
+    #a scan between the rename and the ComicInfo: the chapters still say the old series, which keeps its settings
+    app.state.library.scan()
+    assert store.progress(by_title(app, "Part 2")["id"])["position"] == 1
+    assert store.settings("series:MyComic") == {"gap": 0}
+    app.state.library.sources.forget(set())
+    retell(library, "Another Name")
+    app.state.library.scan()
+    assert store.progress(by_title(app, "Part 2")["id"])["position"] == 1
+    assert store.settings("series:Another Name") == {"gap": 0} and store.settings("series:MyComic") == {}
+
+
+def test_a_new_comic_at_the_old_name_keeps_its_own_place(library, make_app):
+    #one copy of a comic renamed to make way for another: the renamed one, never read, took the place and
+    #the settings of the one put where it had been, at the first scan after it was read
+    folder = single(library)
+    app = make_app()
+    store = app.state.store
+    app.state.library.sources.forget(set())
+    rename(folder, library, "MyComic (Webtoon)")
+    app.state.library.scan()
+    single(library)
+    app.state.library.scan()
+    fresh = by_title(app, "MyComic")
+    store.save_progress(fresh["id"], None, 2, 4)
+    store.save_settings("comic:" + fresh["id"], {"gap": 0})
+    app.state.library.scan()
+    assert store.progress(fresh["id"])["position"] == 2 and store.settings("comic:" + fresh["id"]) == {"gap": 0}
+    assert store.progress(by_title(app, "MyComic (Webtoon)")["id"]) is None
+
+
 def test_a_place_read_since_the_move_is_not_written_over(library, make_app):
     folder = single(library)
     app = make_app()
