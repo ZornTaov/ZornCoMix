@@ -384,7 +384,7 @@ READ_ROUTE = re.compile(r"^/read/([^/?]+)(?:/(\d+))?")
 
 #the page is the one last saved for the comic on screen (turned: its id and position, from 0); the address's own
 #page is only where it opened, and a comic tried at random saves nothing until it is really read
-def place(address, names, turned=None):
+def place(address, names, turned=None, ask=True):
     if not address:
         return "no page yet"
     parts = urllib.parse.urlsplit(address)
@@ -396,7 +396,7 @@ def place(address, names, turned=None):
         page = str(turned[1] + 1)
     else:
         page = found.group(2)
-    if comic not in names:
+    if ask and comic not in names:
         names[comic] = None
         try:
             asked = "{0}://{1}/api/comics/{2}".format(parts.scheme, parts.netloc, comic)
@@ -404,7 +404,7 @@ def place(address, names, turned=None):
                 names[comic] = json.load(response).get("title")
         except (OSError, ValueError, AttributeError):
             pass
-    return "reading {0}{1} (#{2})".format(names[comic] or comic, " page " + page if page else "", parts.fragment)
+    return "reading {0}{1} (#{2})".format(names.get(comic) or comic, " page " + page if page else "", parts.fragment)
 
 
 def heartbeat_line(pid, address, names, proc="/proc", turned=None):
@@ -419,15 +419,25 @@ def heartbeat_line(pid, address, names, proc="/proc", turned=None):
 
 
 def heartbeat(app, every=60):
-    names = {}
     while True:
         #never stops for an error: a heartbeat that died quietly would look like a machine that froze
         try:
-            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, names, turned=app._turned)),
+            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, app._names, turned=app._turned)),
                   flush=True)
         except Exception as error:
             print("{0}: heartbeat failed: {1!r}".format(APP, error), flush=True)
         time.sleep(every)
+
+
+#the process that draws the page can end while the window stays open, showing its last picture and answering
+#nothing: it looks like a freeze, and the heartbeat only shows the process missing up to a minute later. this is
+#WebKit's reason for it ("crashed" is also what it says of a process killed from outside), said at once. on the
+#window's own thread, so the reader is not asked for a name: one the heartbeat has not looked up is an id
+def ended_line(reason, app):
+    said = getattr(reason, "value_nick", None) or str(reason)
+    return "WebKit's web process ended: {0}; {1}. Close the reader and open it again".format(
+        said, place(app._address, app._names, app._turned, ask=False))
+
 
 SETTINGS_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>ZornCoMix Reader</title><style>
@@ -512,6 +522,7 @@ class App:
         self._port = None
         self._address = None
         self._turned = None
+        self._names = {}
 
     def seen(self, address):
         #where the page is now (KEY_SCRIPT), for the heartbeat
@@ -613,7 +624,7 @@ class App:
             self._server = None
 
 
-def hook_gtk(window, settings):
+def hook_gtk(window, settings, app):
     #WebKitGTK only. pywebview sends clicked target=_blank links to the system browser, but a script's
     #window.open comes through WebKit's "create" signal, which it leaves unconnected, so the reader's "Open link"
     #and "Open flash file" did nothing. and WebKitGTK has no back/forward keys of its own, as browsers add.
@@ -630,6 +641,9 @@ def hook_gtk(window, settings):
                                                       settings.get("announce")), daemon=True).start()
         #no view of its own: WebKit makes no window
         return None
+
+    def ended(view, reason):
+        print("{0}: {1}".format(APP, ended_line(reason, app)), flush=True)
 
     def history(gtk_window, event, view):
         mods = event.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
@@ -661,6 +675,7 @@ def hook_gtk(window, settings):
     def connect():
         browser = BrowserView.instances[window.uid]
         browser.webview.connect("create", opened)
+        browser.webview.connect("web-process-terminated", ended)
         #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
         browser.window.connect("key-press-event", history, browser.webview)
         #on the view itself: a button goes to the widget under the pointer first and up to the window last, by
@@ -732,7 +747,7 @@ def run_window(settings, folder=None, show_settings=False, title=APP):
     window.events.restored += restored
     window.events.resized += resized
     window.events.closing += closing
-    window.events.shown += lambda: hook_gtk(window, settings)
+    window.events.shown += lambda: hook_gtk(window, settings, app)
     #not private: the reader keeps its theme in the page's localStorage, and the HTTP cache spares the server
     #thumbnails it has already sent. one for every library and address, as a browser's profile is
     storage = os.path.join(data_folder(), "webview")

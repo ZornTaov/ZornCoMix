@@ -248,5 +248,24 @@ def test_the_page_tells_the_app_where_it_is():
     assert app._turned == ("abc", 41)
 
 
+def test_a_web_process_that_ends_is_logged_with_its_reason_without_asking_the_reader(monkeypatch):
+    class Reason:
+        value_nick = "exceeded-memory-limit"
+
+    def asked(*args, **kwargs):
+        raise AssertionError("the reader was asked on the window's own thread")
+
+    monkeypatch.setattr(window.urllib.request, "urlopen", asked)
+    app = window.App(dict(window.DEFAULTS))
+    app.seen("http://my-nas:8082/#/read/abc123")
+    app.turned("abc123", 5)
+    line = window.ended_line(Reason(), app)
+    assert "ended: exceeded-memory-limit; reading abc123 page 6 (#/read/abc123)." in line
+    #still to be looked up by the heartbeat, and named once it has been
+    assert app._names == {}
+    app._names["abc123"] = "MyComic"
+    assert "reading MyComic page 6" in window.ended_line(Reason(), app)
+
+
 def test_the_server_half_never_needs_pywebview():
     assert "webview" not in sys.modules
