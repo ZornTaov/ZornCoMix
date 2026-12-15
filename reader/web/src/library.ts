@@ -7,7 +7,7 @@ import { el, esc, fitClass, keyFocus, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { cleanLibrary, type LibrarySettings, libraryDefaults, openLibrarySettings } from "./librarysettings";
 import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, moveTo, nearestInRow, nextIssues, openingPage,
-  pathLabel, randomPick, readShare, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
+  pathLabel, randomPick, readShare, rememberPick, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 // each name encoded alone and joined with real slashes, so a folder's address reads as its path. the whole
 // rest of the address is decoded as one, so this comes back the same - a series named with a slash in it
@@ -33,6 +33,21 @@ export function rememberedBrowse(): Browse {
 
 function remember(browse: Browse) {
   try { localStorage.setItem(REMEMBERED, browse); } catch { /* nothing to keep it in */ }
+}
+
+// what Random picked lately on this device, newest first, kept past a reload: Random is often pressed again
+// straight after Back, when what was just put down is the last thing wanted
+const PICKED = "reader.randomPicks";
+
+function recentPicks(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(PICKED) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
+  } catch { return []; }
+}
+
+function keepPick(id: string) {
+  try { localStorage.setItem(PICKED, JSON.stringify(rememberPick(recentPicks(), id))); } catch { /* not kept: no harm */ }
 }
 
 let cached: ComicSummary[] | null = null;
@@ -550,9 +565,12 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   });
   // opened as a trial: the reader keeps its place only once it is really being read
   randomButton.onclick = () => {
-    const picked = randomPick(comics, browse, path);
-    if (picked) open(picked.id, picked.at, true);
-    else notify(comics.length ? "Everything here is read" : "No comics yet");
+    const picked = randomPick(comics, browse, path, Math.random, { started: settings.randomStarted, recent: recentPicks() });
+    if (picked) {
+      keepPick(picked.id);
+      open(picked.id, picked.at, true);
+    } else if (!comics.length) notify("No comics yet");
+    else notify(settings.randomStarted ? "Nothing started here is left to read" : "Everything here is read");
   };
   arrange.addEventListener("change", () => { location.hash = browseHash(arrange.value as Browse); });
   // drawn again as each setting changes, so what it does is seen behind the dialog
