@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ComicSummary } from "./api";
 import { compareComics, editableTogether, grewBy, moveTo, nearestInRow, openingPage, pathOf, randomPick, readShare, reading,
-  recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
+  recentlyUpdated, rememberPick, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
 
 const comic = (over: Partial<ComicSummary>): ComicSummary => ({
   id: over.name ?? over.title ?? "x", name: over.title ?? "x", title: "MyComic", series: null, number: null,
@@ -248,6 +248,41 @@ describe("random pick", () => {
     const high = picked(list, 0.9, 0.5);
     expect([low, high].filter((id) => id === "Lone")).toHaveLength(1);
     expect([low, high].filter((id) => id?.startsWith("Fan "))).toHaveLength(1);
+  });
+
+  it("passes over what was picked lately while anything else is left, the newest first", () => {
+    const list = [comic({ title: "A" }), comic({ title: "B" }), comic({ title: "C" })];
+    const pick = (recent: string[], ...values: number[]) =>
+      randomPick(list, "folder", "", draws(...values), { recent })?.id;
+    for (const value of [0, 0.5, 0.99]) expect(pick(["A", "B"], value)).toBe("C");
+    // all three picked lately: the oldest of them is let back in
+    for (const value of [0, 0.99]) expect(pick(["C", "B", "A"], value)).toBe("A");
+    expect(pick(["Gone", "B"], 0.99)).toBe("C");
+  });
+
+  it("passes over a series picked lately though the part it opens at has moved on", () => {
+    const list = [part(1, read), part(2), comic({ title: "Other" })];
+    for (const value of [0, 0.99]) {
+      expect(randomPick(list, "folder", "", draws(value), { recent: ["Part 1"] })?.id).toBe("Other");
+    }
+  });
+
+  it("started, picks only what has a place kept, each as likely, folder or not", () => {
+    const list = [
+      comic({ title: "Never" }),
+      comic({ title: "Begun", position: 3, unread: 6 }),
+      ...Array.from({ length: 3 }, (_, n) => comic({ title: `Fan ${n}`, place: "Fan Comics", position: 1, unread: 8 })),
+      part(1, read), part(2),
+    ];
+    const pick = (value: number) => randomPick(list, "folder", "", draws(value, 0), { started: true })?.id;
+    // five, one each: Begun, Fan 0-2 and the series, which counts as begun from its first part
+    expect([0, 0.2, 0.4, 0.6, 0.8].map(pick).sort()).toEqual(["Begun", "Fan 0", "Fan 1", "Fan 2", "Part 2"]);
+    expect(randomPick([comic({ title: "Never" })], "folder", "", draws(), { started: true })).toBeNull();
+  });
+
+  it("remembers the latest picks, newest first, each once", () => {
+    expect(rememberPick(["B", "A"], "A")).toEqual(["A", "B"]);
+    expect(rememberPick(["1", "2", "3", "4", "5"], "6")).toEqual(["6", "1", "2", "3", "4"]);
   });
 
   it("picks only from inside the folder being browsed, and not from one whose name starts the same", () => {
