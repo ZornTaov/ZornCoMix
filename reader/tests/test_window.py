@@ -238,6 +238,13 @@ def test_webkits_memory_is_left_alone_off_linux_or_without_meminfo(monkeypatch, 
     assert window.limit_webkit_memory(str(tmp_path / "no-proc")) is None
 
 
+def test_a_dead_web_process_is_brought_back_but_not_without_end():
+    lately = []
+    assert [window.may_reload(lately, t) for t in (0, 10, 20, 30)] == [True, True, True, False]
+    #a minute on, the first of them no longer counts
+    assert window.may_reload(lately, 61) is True
+
+
 def test_the_page_tells_the_app_where_it_is():
     app = window.App(dict(window.DEFAULTS))
     app.seen("http://my-nas:8082/#/read/abc/1")

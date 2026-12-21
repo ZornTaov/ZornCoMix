@@ -581,6 +581,17 @@ class App:
             self._server = None
 
 
+#whether a dead web process may be brought back, given when it has been brought back lately: three times in a
+#minute at most, so a page that kills the process as it loads is left as it is rather than reloaded without end.
+#the times are kept in `lately`, which this adds to
+def may_reload(lately, now, most=3, within=60):
+    lately[:] = [then for then in lately if now - then < within]
+    if len(lately) >= most:
+        return False
+    lately.append(now)
+    return True
+
+
 def hook_gtk(window, settings):
     #WebKitGTK only. pywebview sends clicked target=_blank links to the system browser, but a script's
     #window.open comes through WebKit's "create" signal, which it leaves unconnected, so the reader's "Open link"
@@ -598,6 +609,23 @@ def hook_gtk(window, settings):
                                                       settings.get("announce")), daemon=True).start()
         #no view of its own: WebKit makes no window
         return None
+
+    lately = []
+
+    #the web process dying (an image decoder falling over with no memory left, say) leaves the window and the
+    #network process alive, so the last frame stays on screen and nothing says it is dead. the reader's route is in
+    #the address's # and its place is on the server, so loading the address again opens the comic where it was.
+    #not when the app itself stopped it
+    def died(view, reason):
+        nick = getattr(reason, "value_nick", str(reason))
+        if nick == "terminated-by-api":
+            return
+        if may_reload(lately, time.monotonic()):
+            print("{0}: the web process ended ({1}); reloading the page".format(APP, nick), flush=True)
+            view.reload()
+        else:
+            print("{0}: the web process ended ({1}) again and again; the page is left as it is".format(APP, nick),
+                  flush=True)
 
     def history(gtk_window, event, view):
         mods = event.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
@@ -620,6 +648,7 @@ def hook_gtk(window, settings):
         #nothing. pywebview makes this context itself (storage_path), so it is set here, once the view exists
         browser.webview.get_context().set_cache_model(webkit.CacheModel.DOCUMENT_BROWSER)
         browser.webview.connect("create", opened)
+        browser.webview.connect("web-process-terminated", died)
         #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
         browser.window.connect("key-press-event", history, browser.webview)
         return False
