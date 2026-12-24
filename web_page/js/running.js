@@ -6,8 +6,10 @@
 let seq = 0, lastHistoryId = undefined, lastHistoryHtml = null;
 
 function comicLine(c) {
+  //chapters a plugin's program has fetched, which become pages once it is done
+  const chapters = c.chapters_waiting ? `${c.chapters_waiting} chapter${c.chapters_waiting === 1 ? "" : "s"} waiting · ` : "";
   const numbers = c.state === "waiting" ? "" :
-    `${c.gained ? "+" + c.gained + " · " : ""}${clock(c.elapsed)}`;
+    `${c.gained ? "+" + c.gained + " · " : ""}${chapters}${clock(c.elapsed)}`;
   const wordy = c.detail && c.state !== "ok";
   return `<div class="comic${wordy ? " wordy" : ""}">
     <span class="tag s-${c.state}">${c.state}</span>

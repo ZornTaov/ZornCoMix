@@ -79,6 +79,30 @@ describe("taps by touch", () => {
     expect(taps).toEqual([[100, 50], [800, 50]]);
   });
 
+  it("are not read from a finger held down, which asks for a menu", () => {
+    touchStart(100, 50);
+    clock += 600;
+    touchEnd(100, 50);
+    pointer("pointerdown", "mouse", 100, 50, 1);
+    pointer("pointerup", "mouse", 100, 50, 0);
+    expect(taps).toEqual([]);
+    pointer("pointerdown", "touch", 100, 50, 1);
+    clock += 600;
+    pointer("pointerup", "touch", 100, 50, 0);
+    expect(taps).toEqual([]);
+  });
+
+  it("are not read from the right mouse button", () => {
+    const right = { pointerId: 1, pointerType: "mouse", button: 2, clientX: 800, clientY: 50, offsetX: 800, offsetY: 50 };
+    send("pointerdown", { ...right, buttons: 2 });
+    send("pointerup", { ...right, buttons: 0 });
+    expect(taps).toEqual([]);
+    // and the left one is as it was
+    pointer("pointerdown", "mouse", 800, 50, 1);
+    pointer("pointerup", "mouse", 800, 50, 0);
+    expect(taps).toEqual([[800, 50]]);
+  });
+
   it("are not counted again by the mouse events made up from them", () => {
     webkitTap(100, 50);
     pointer("pointerdown", "mouse", 100, 50, 1);

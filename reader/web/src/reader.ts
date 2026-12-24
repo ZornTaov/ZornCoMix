@@ -10,8 +10,13 @@ import { coverMessage, el, esc, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
+import { attachHold } from "./hold";
+import { closePageMenu, inApp, openPageMenu, pageAtElement } from "./pagemenu";
 
-const CACHE = 24;
+// pages kept beyond the ones on screen and the ones wanted next, for a turn back past "behind". a decoded page is
+// width x height x 4 bytes, so a long page of a few thousand pixels is 20 MB or more, and a window that kept 24 of
+// them (the old fixed count) grew a 2 GB laptop's web process to 700 MB and then died in the image decoder
+const SPARE = 2;
 
 export async function openReader(root: HTMLElement, id: string, startAt: number | null, leave: (from: Comic) => void,
                                  trial = false): Promise<() => void> {
@@ -71,6 +76,8 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
       img.decoding = "async";
       img.draggable = false;
       img.alt = `page ${n + 1}`;
+      // which page it is, for the menu on it (pagemenu.ts)
+      img.dataset.n = String(n);
       img.src = api.pageUrl(comic.id, n, comic.pages[n].v);
       // its own size only known once it is here
       img.addEventListener("load", recheckEnlarged);
@@ -85,8 +92,12 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   function keepNear(pages: number[]) {
     const keep = new Set(pages);
     for (const n of [...images.keys()]) {
-      if (images.size <= CACHE) break;
-      if (!keep.has(n)) images.delete(n);
+      if (images.size <= keep.size + SPARE) break;
+      if (keep.has(n)) continue;
+      // its source taken away too: a picture only forgotten is decoded until the collector gets to it, which
+      // under memory pressure is later than the next few turns' worth of new pages
+      images.get(n)?.removeAttribute("src");
+      images.delete(n);
     }
   }
 
@@ -385,6 +396,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     if (!picture.isConnected || !wanted()) return;
     const info = comic.pages[n];
     if (info.w && info.h) embed.element.style.setProperty("--aspect", String(info.w / info.h));
+    embed.element.dataset.n = String(n);
     picture.replaceWith(embed.element);
     embed.start(() => {
       gaveUp.add(n);
@@ -410,6 +422,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     let host = at;
     if (!at.classList.contains("strip-page") && !at.classList.contains("standin-page")) {
       host = el("div", "standin-page");
+      host.dataset.n = String(n);
       picture.replaceWith(host);
       host.append(picture);
     }
@@ -879,6 +892,31 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     pan() {},
   }, true);
 
+  // a right click in the app, for the page under it. looked up by where it was rather than by the event's own
+  // target, which is the whole stage while a finger is captured there. beside a page it is for the first one
+  // on screen: a flash movie keeps the right click for Ruffle's own menu, so its page's is had from its side
+  const pageMenu = (event: MouseEvent) => {
+    if (!inApp()) return;
+    if (document.elementFromPoint(event.clientX, event.clientY)?.closest(".embed-flash")) return;
+    event.preventDefault();
+    if (holds.some((each) => each.touching())) return;
+    openMenuAt(event.clientX, event.clientY);
+  };
+  // a finger held down, the same; its menu is up before the finger lifts, so it waits for that to be pressed
+  const holds = [stage, strip].map((each) => attachHold(each, (x, y, lifted) => {
+    if (inApp()) openMenuAt(x, y, lifted);
+  }));
+
+  async function openMenuAt(x: number, y: number, lifted?: Promise<void>) {
+    const n = pageAtElement(document.elementFromPoint(x, y)) ?? shown[view][0];
+    // asked of a plain picture too: the answer has the address that ends in its name
+    const found = await standInOf(n);
+    const box = reader.getBoundingClientRect();
+    await openPageMenu(reader, x - box.left, y - box.top, { id: comic.id, n, title: comic.title, found }, notify, lifted);
+  }
+  stage.addEventListener("contextmenu", pageMenu);
+  strip.addEventListener("contextmenu", pageMenu);
+
   // where the spread's own corner is on the screen, unzoomed: what zooming is measured from. read from its
   // place in the stage, which a transform does not move
   function corner() {
@@ -1117,6 +1155,8 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     clearStrip();
     window.removeEventListener("keydown", keys);
     closeGoto();
+    closePageMenu();
+    holds.forEach((each) => each.detach());
     document.removeEventListener("visibilitychange", hidden);
     window.removeEventListener("pagehide", closing);
     portrait.removeEventListener("change", turned);

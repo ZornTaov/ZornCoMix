@@ -196,19 +196,35 @@ const readThrough = (comic: ComicSummary) => comic.position !== null && comic.un
 // furthest read, since a series caught up on its latest part before its first was ever read still has the
 // first to read. each folder below here has the same chance, and only then a comic or series inside it, so
 // a folder of forty one-shots does not crowd out everything else; a comic sitting here is a folder of its
-// own. null when everything here is read
-export function randomPick(comics: ComicSummary[], browse: Browse, path: string,
-                           random: () => number = Math.random): { id: string; at: number | null } | null {
+// own. null when everything here is read.
+// started keeps to what has a place kept - a series once any part has - each as likely as the next: what
+// is already being read is a short list, and one comic in a folder of ten being read is no less wanted than
+// one alone. recent is what was picked lately, newest first, passed over while anything else is left, so
+// the same pick does not come straight back: as many of the newest as leave one other to pick
+export function randomPick(comics: ComicSummary[], browse: Browse, path: string, random: () => number = Math.random,
+                           { started = false, recent = [] }: { started?: boolean; recent?: string[] } = {},
+                           ): { id: string; at: number | null } | null {
   const within = shelf(comics, browse, path).within;
-  const units = within.filter((comic) => comic.series === null && comic.pages > 0 && !readThrough(comic));
+  // each with all the comics it stands for, a series all its parts: a series picked lately is still the
+  // same pick when the part it opens at has moved on since
+  const units: { comic: ComicSummary; all: ComicSummary[] }[] = within
+    .filter((comic) => comic.series === null && comic.pages > 0 && !readThrough(comic) && (!started || comic.position !== null))
+    .map((comic) => ({ comic, all: [comic] }));
   for (const list of groupedBy(within.filter((comic) => comic.series !== null), (comic) => `${comic.place}\n${comic.series}`).values()) {
     const first = list.sort(compareComics).find((comic) => comic.pages > 0 && !readThrough(comic));
-    if (first) units.push(first);
+    if (first && (!started || list.some((comic) => comic.position !== null))) units.push({ comic: first, all: list });
+  }
+  let left = units;
+  for (const id of recent) {
+    const without = left.filter((unit) => !unit.all.some((comic) => comic.id === id));
+    if (!without.length) break;
+    left = without;
   }
   // a folder only means something below where the folders are being browsed; by series or author, the
   // library's own top folders
   const base = browse === "folder" ? path : "";
-  const buckets = groupedBy(units, (comic) => {
+  const buckets = groupedBy(left.map((unit) => unit.comic), (comic) => {
+    if (started) return `#${comic.id}`;
     const rest = !base ? comic.place : comic.place === base ? "" : comic.place.slice(base.length + 1);
     const top = rest.split("/")[0];
     return top ? `/${top}` : `#${comic.id}`;
@@ -219,6 +235,14 @@ export function randomPick(comics: ComicSummary[], browse: Browse, path: string,
   const draw = <T>(list: T[]) => list[Math.min(Math.floor(random() * list.length), list.length - 1)];
   const comic = draw(draw(choices));
   return { id: comic.id, at: openingPage(comic) };
+}
+
+// the picks remembered for passing over, enough that a run of presses shows something new each time,
+// few enough that a short list is soon back round
+export const RECENT_PICKS = 5;
+
+export function rememberPick(recent: string[], id: string): string[] {
+  return [id, ...recent.filter((each) => each !== id)].slice(0, RECENT_PICKS);
 }
 
 // where a comic is found, however the library is laid out: the path its folder, series or author opens at

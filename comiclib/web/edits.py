@@ -681,11 +681,12 @@ def save_config(args, given):
     return 200, {"saved": True, "path": config_path(), "settings": load_config(quiet=True)}
 
 
-def preview_move(args, comic, into):
-    #what moving a comic would do, said before anything is queued: a few looks at the share, no listing, so
-    #it answers at once. the job plans it again when its turn comes, in case the library changed meanwhile
+def preview_move(args, comic, into, rename=None):
+    #what moving or renaming a comic would do, said before anything is queued: a few looks at the share, and
+    #for another name one listing of its archives' folder, so it answers at once. the job plans it again when
+    #its turn comes, in case the library changed meanwhile
     try:
-        planned = moving.plan(comic.folder, args.root, into, args.max_depth)
+        planned = moving.plan(comic.folder, args.root, into, args.max_depth, rename)
     except (moving.Refused, OSError, ValueError) as error:
         return 400, {"error": str(error)}
     return 200, {"to": planned["to"],

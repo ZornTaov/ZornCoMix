@@ -8,8 +8,10 @@ import zipfile
 import pytest
 
 from comiclib import metadata, moving
-from comiclib.chapters.index import index_path
-from comiclib.chapters.packing import chapter_folder, plain
+from comiclib.cbz import plain
+from comiclib.chapters import packing
+from comiclib.chapters.index import alignment_path, index_path
+from comiclib.chapters.packing import chapter_folder
 from conftest import open_page, read_meta, wait_until, write_index, write_meta
 
 URL = "https://example.com/comic/1/"
@@ -54,10 +56,10 @@ def test_a_comic_and_its_archive_move_in_under_an_author(library):
     meta = read_meta(now)
     assert meta["settings"]["cbz_path"] == "CBZs/SomeAuthor/MyComic.cbz", meta["settings"]
     assert meta["settings"]["output"] == "Uncompressed/SomeAuthor/MyComic", meta["settings"]
-    #the index stays where it is under its old name, and the comic says which it is, so it is still found
-    assert os.path.exists(cache)
-    assert meta["history"]["index_cache"] == os.path.basename(cache)
-    assert index_path(str(now), str(library)) == cache
+    #the index goes by its new place, and the comic says which it is, for a machine that finds it elsewhere
+    moved = index_path(str(now), str(library))
+    assert os.path.isfile(moved) and moved != cache and not os.path.exists(cache)
+    assert meta["history"]["index_cache"] == os.path.basename(moved)
     #and the move is among the edits, which is how the editor shows where the comic came from
     assert meta["history"]["edits"][-1]["changed"]["folder"] == ["Uncompressed/MyComic",
                                                                   "Uncompressed/SomeAuthor/MyComic"]
@@ -232,6 +234,229 @@ def test_a_move_that_fails_part_way_puts_back_what_it_had_done(library, monkeypa
     assert read_meta(folder)["settings"]["cbz_path"] == "CBZs/MyComic.cbz"
 
 
+def rename(folder, library, called, into=None):
+    return moving.carry_out(moving.plan(str(folder), str(library), into, rename=called))
+
+
+def chaptered(library, shelf="CBZs/MyComic", where="MyComic", **settings):
+    #a comic of two chapters packed as packing names them, a banner beside the first, and an index
+    folder = comic(library, where=where, archive=None, pages=4, chapters={"folder": shelf, "list": [
+        {"number": 1, "label": "One", "start_page": 1, "end_page": 2},
+        {"number": 2, "label": "Two", "start_page": 3, "end_page": 4}]})
+    if settings:
+        meta = read_meta(folder)
+        meta["settings"].update(settings)
+        write_meta(folder, meta)
+    held = library / shelf
+    held.mkdir(parents=True, exist_ok=True)
+    for number, label, pages in ((1, "One", (1, 2)), (2, "Two", (3, 4))):
+        with zipfile.ZipFile(str(held / "{0} - c{1:03d} - {2}.cbz".format(folder.name, number, label)), "w") as zf:
+            for n in pages:
+                zf.writestr("{0:04d}.png".format(n), bytes([n]) * 100)
+    (held / "{0} - c001 - One.jpg".format(folder.name)).write_bytes(b"banner")
+    return folder
+
+
+def test_a_comic_renamed_where_it_is_takes_its_archive_cover_and_index_along(library):
+    folder = comic(library)
+    cache = walked(folder, library)
+    with open(alignment_path(cache), "w", encoding="utf-8") as f:
+        f.write("{}")
+    (library / "CBZs" / "MyComic.png").write_bytes(b"cover")
+    before = (library / "CBZs" / "MyComic.cbz").read_bytes()
+    rename(folder, library, "MyComic (Webtoon)")
+    now = library / "Uncompressed" / "MyComic (Webtoon)"
+    assert (now / "0001.png").is_file() and not folder.exists()
+    assert sorted(os.listdir(str(library / "CBZs"))) == ["MyComic (Webtoon).cbz", "MyComic (Webtoon).png"]
+    assert (library / "CBZs" / "MyComic (Webtoon).cbz").read_bytes() == before, "the archive was written again"
+    meta = read_meta(now)
+    assert meta["settings"]["cbz_path"] == "CBZs/MyComic (Webtoon).cbz"
+    assert meta["settings"]["output"] == "Uncompressed/MyComic (Webtoon)"
+    moved = index_path(str(now), str(library))
+    assert os.path.isfile(moved) and os.path.isfile(alignment_path(moved)) and not os.path.exists(cache)
+    #the old name is free again: a comic started there finds no record but its own to make
+    assert index_path(str(folder), str(library)) == cache
+
+
+def test_chapter_archives_are_named_for_the_comics_new_name(library):
+    folder = chaptered(library)
+    rename(folder, library, "Another Name")
+    held = library / "CBZs" / "Another Name"
+    assert sorted(os.listdir(str(held))) == ["Another Name - c001 - One.cbz", "Another Name - c001 - One.jpg",
+                                             "Another Name - c002 - Two.cbz"]
+    assert not (library / "CBZs" / "MyComic").exists()
+    meta = read_meta(library / "Uncompressed" / "Another Name")
+    assert meta["chapters"]["folder"] == "CBZs/Another Name"
+    #each is found under its old path, though the folder was renamed as well as the file
+    records = metadata.moves(meta)
+    assert metadata.before_moves("CBZs/Another Name/Another Name - c002 - Two.cbz", records) == [
+        "CBZs/MyComic/MyComic - c002 - Two.cbz"]
+    assert metadata.after_moves("CBZs/MyComic/MyComic - c001 - One.jpg", records) == \
+        "CBZs/Another Name/Another Name - c001 - One.jpg"
+
+
+def test_packing_after_a_rename_finds_every_chapter_already_there(library):
+    #the whole point of renaming the archives: packing looks for each by the comic's name
+    folder = chaptered(library)
+    rename(folder, library, "Another Name")
+    now = library / "Uncompressed" / "Another Name"
+    shelf = chapter_folder(str(now), read_meta(now), str(library))
+    wanted = {packing.chapter_file(str(now), chapter) for chapter in read_meta(now)["chapters"]["list"]}
+    assert wanted <= set(os.listdir(shelf)), os.listdir(shelf)
+
+
+def test_a_comic_can_be_moved_and_renamed_at_once(library):
+    folder = chaptered(library)
+    rename(folder, library, "Another Name", into="Uncompressed/SomeAuthor")
+    assert (library / "CBZs" / "SomeAuthor" / "Another Name" / "Another Name - c001 - One.cbz").is_file()
+    meta = read_meta(library / "Uncompressed" / "SomeAuthor" / "Another Name")
+    assert meta["chapters"]["folder"] == "CBZs/SomeAuthor/Another Name"
+    assert metadata.before_moves("CBZs/SomeAuthor/Another Name/Another Name - c001 - One.cbz",
+                                 metadata.moves(meta)) == ["CBZs/MyComic/MyComic - c001 - One.cbz"]
+
+
+def test_an_archive_in_a_folder_of_the_comics_name_is_renamed_with_the_folder(library):
+    folder = comic(library, archive="CBZs/MyComic/MyComic.cbz")
+    (library / "CBZs" / "MyComic" / "cover.png").write_bytes(b"cover")
+    rename(folder, library, "Another Name")
+    assert sorted(os.listdir(str(library / "CBZs" / "Another Name"))) == ["Another Name.cbz", "cover.png"]
+    meta = read_meta(library / "Uncompressed" / "Another Name")
+    assert meta["settings"]["cbz_path"] == "CBZs/Another Name/Another Name.cbz"
+
+
+def test_nested_chapter_folders_are_both_renamed(library):
+    folder, _ = nested(library)
+    rename(folder, library, "Another")
+    assert (library / "CBZs" / "Another" / "Another" / "Another - c001 - One.cbz").is_file()
+    meta = read_meta(library / "Uncompressed" / "Another")
+    assert meta["chapters"]["folder"] == "CBZs/Another/Another"
+    assert metadata.before_moves("CBZs/Another/Another/Another - c001 - One.cbz", metadata.moves(meta)) == [
+        "CBZs/My_Comic/My_Comic/My Comic!! - c001 - One.cbz"]
+
+
+def test_an_archive_filed_by_author_keeps_its_place_and_takes_the_name(library):
+    #the shelf sorted by author though the pages are not: no place matches, but its name is still the comic's
+    folder = comic(library, archive="CBZs/SomeAuthor/MyComic.cbz")
+    rename(folder, library, "Another Name")
+    assert (library / "CBZs" / "SomeAuthor" / "Another Name.cbz").is_file()
+    meta = read_meta(library / "Uncompressed" / "Another Name")
+    assert meta["settings"]["cbz_path"] == "CBZs/SomeAuthor/Another Name.cbz"
+
+
+def test_a_folder_shared_with_other_comics_keeps_its_name(library):
+    #chapters beside another comic's, and an author's folder named as their comic is: only its own files
+    folder = chaptered(library, shelf="CBZs/Shared")
+    theirs = library / "CBZs" / "Shared" / "MyComic 2 - c001 - One.cbz"
+    theirs.write_bytes(b"theirs")
+    planned = moving.plan(str(folder), str(library), None, rename="Another Name")
+    assert any(stays and "CBZs/Shared" in text for text, stays in moving.describe(planned))
+    moving.carry_out(planned)
+    assert theirs.is_file() and (library / "CBZs" / "Shared" / "Another Name - c001 - One.cbz").is_file()
+
+    author = comic(library, where="Author", archive="CBZs/Author/Author.cbz")
+    other = library / "CBZs" / "Author" / "Spinoff.cbz"
+    other.write_bytes(b"theirs")
+    rename(author, library, "Renamed")
+    assert other.is_file() and (library / "CBZs" / "Author" / "Renamed.cbz").is_file()
+    assert read_meta(library / "Uncompressed" / "Renamed")["settings"]["cbz_path"] == "CBZs/Author/Renamed.cbz"
+
+
+def test_a_name_put_in_another_case_is_a_rename(library):
+    folder = comic(library)
+    rename(folder, library, "mycomic")
+    assert "mycomic" in os.listdir(str(library / "Uncompressed"))
+    assert os.listdir(str(library / "CBZs")) == ["mycomic.cbz"]
+    assert read_meta(library / "Uncompressed" / "mycomic")["settings"]["cbz_path"] == "CBZs/mycomic.cbz"
+
+
+@pytest.mark.parametrize("called, why", [
+    ("Some/Name", "cannot have"), ("What?", "cannot have"), (".hidden", "dot"), ("Taken", "already there"),
+    ("Archived", "already there"), ("MyComic", "already")])
+def test_a_rename_that_cannot_be_made_whole_is_refused_untouched(library, called, why):
+    folder = comic(library)
+    (library / "Uncompressed" / "Taken").mkdir()
+    (library / "CBZs" / "Archived.cbz").write_bytes(b"another")
+    with pytest.raises(moving.Refused, match=why):
+        moving.plan(str(folder), str(library), "Uncompressed", rename=called)
+    assert (folder / "0001.png").exists() and (library / "CBZs" / "MyComic.cbz").exists()
+
+
+@pytest.mark.parametrize("into, called", [(None, "Another Name"), ("Uncompressed/SomeAuthor", None)])
+def test_an_archive_not_where_the_settings_say_is_said_before_anything_goes(library, into, called):
+    #put in its author's folder by hand since: on a comic that has ended, no update ever came to miss it
+    folder = comic(library)
+    (library / "CBZs" / "TheirAuthor").mkdir()
+    os.rename(str(library / "CBZs" / "MyComic.cbz"), str(library / "CBZs" / "TheirAuthor" / "MyComic.cbz"))
+    said = moving.describe(moving.plan(str(folder), str(library), into, rename=called))
+    assert [text for text, noticed in said if noticed and "none at CBZs/MyComic.cbz" in text], said
+    #one that keeps no archive, or has its chapters' instead, misses nothing
+    meta = read_meta(folder)
+    meta["settings"]["cbz"] = False
+    write_meta(folder, meta)
+    assert not any(noticed for _, noticed in moving.describe(moving.plan(str(folder), str(library), into, rename=called)))
+    packed = chaptered(library, where="Packed", shelf="CBZs/Packed", cbz_path="CBZs/Packed.cbz")
+    assert not any(noticed for _, noticed in moving.describe(moving.plan(str(packed), str(library), into, rename=called)))
+
+
+def test_a_comic_with_no_archive_is_not_renamed_onto_another_ones(library):
+    folder = comic(library, archive=None)
+    (library / "CBZs" / "Archived.cbz").write_bytes(b"another")
+    with pytest.raises(moving.Refused, match="added to it"):
+        moving.plan(str(folder), str(library), None, rename="Archived")
+
+
+def test_a_rename_that_fails_part_way_puts_every_name_back(library, monkeypatch):
+    folder = chaptered(library)
+    cache = walked(folder, library)
+    before = sorted(os.listdir(str(library / "CBZs" / "MyComic")))
+    planned = moving.plan(str(folder), str(library), None, rename="Another Name")
+
+    def cannot(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(moving.sidecar, "write", cannot)
+    with pytest.raises(moving.Refused, match="put back"):
+        moving.carry_out(planned)
+    assert sorted(os.listdir(str(library / "CBZs" / "MyComic"))) == before
+    assert (folder / "0001.png").exists() and os.path.isfile(cache)
+    assert not (library / "Uncompressed" / "Another Name").exists()
+
+
+def test_an_index_left_at_the_new_place_is_set_aside_unless_it_is_anothers(library):
+    folder = comic(library)
+    walked(folder, library)
+    left = walked(library / "Uncompressed" / "Another Name", library)
+    #a comic moved from there when an index kept its name still goes by it
+    other = comic(library, where=os.path.join("SomeAuthor", "Theirs"), archive=None)
+    meta = read_meta(other)
+    meta["history"]["index_cache"] = os.path.basename(left)
+    write_meta(other, meta)
+    with pytest.raises(moving.Refused, match="SomeAuthor/Theirs"):
+        moving.plan(str(folder), str(library), None, rename="Another Name")
+    meta["history"] = {}
+    write_meta(other, meta)
+    rename(folder, library, "Another Name")
+    assert any(".replaced-" in name for name in os.listdir(os.path.dirname(left)))
+    assert read_meta(library / "Uncompressed" / "Another Name")["history"]["index_cache"] == os.path.basename(left)
+
+
+def test_the_page_renames_a_comic_then_tells_its_archives(library, web):
+    comic(library)
+    page = web()
+    asked = {"name": "Uncompressed/MyComic", "rename": "Another Name"}
+    code, shown = page.call("/api/move", dict(asked, dry_run=True))
+    assert code == 200 and shown["to"] == "Uncompressed/Another Name", shown
+    assert [line["text"].split(":")[0] for line in shown["lines"]] == ["archive", "pages", "ComicInfo"], shown
+    code, queued = page.call("/api/move", asked)
+    assert code == 200, queued
+    wait_until(lambda: any(entry["kind"] == "comicinfo" for entry in page.call("/api/state")[1]["history"]),
+               why="the archives were never told the new name")
+    assert page.wait_idle(60)
+    with zipfile.ZipFile(str(library / "CBZs" / "Another Name.cbz")) as zf:
+        said = zf.read("ComicInfo.xml").decode("utf-8")
+    assert "<Series>Another Name</Series>" in said, said
+
+
 def test_the_places_offered_are_every_folder_a_comic_could_go_in(library):
     comic(library)
     #an author's folder with nothing tracked in it yet is the very place a comic is moved to
@@ -324,7 +549,17 @@ def test_the_editor_moves_a_comic(library, web, browser):
                why="what would move was never shown")
     assert "CBZs/SomeAuthor/MyComic.cbz" in browser.execute_script(
         "return document.getElementById('e-move-plan').textContent")
+    #the name is offered as it is, and one typed after looking has to be looked at as a folder does
+    assert browser.execute_script("return document.getElementById('e-move-name').value") == "MyComic"
+    browser.execute_script("const box = document.getElementById('e-move-name'); box.value = 'Another Name';"
+                           "box.dispatchEvent(new Event('input'));")
+    assert browser.execute_script("return document.getElementById('e-move-go').disabled")
+    browser.execute_script("document.getElementById('e-move-check').click()")
+    wait_until(lambda: not browser.execute_script("return document.getElementById('e-move-go').disabled"),
+               why="the rename was never shown")
+    assert "CBZs/SomeAuthor/Another Name.cbz" in browser.execute_script(
+        "return document.getElementById('e-move-plan').textContent")
     browser.execute_script("document.getElementById('e-move-go').click()")
-    wait_until(lambda: (library / "Uncompressed" / "SomeAuthor" / "MyComic" / "mirror_metadata.json").exists(),
+    wait_until(lambda: (library / "Uncompressed" / "SomeAuthor" / "Another Name" / "mirror_metadata.json").exists(),
                why="the comic never moved")
     assert page.wait_idle(60)

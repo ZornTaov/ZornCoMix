@@ -227,8 +227,23 @@ def clear_unfinished(folder):
 
 
 def count(folder):
-    #how many files the comic holds, for the progress a run reports while it goes
+    #how many pages the comic holds, a page kept as a video or a note included: what its metadata records
+    #after a run, and what a run under way is measured against that by, so both are counted here. files
+    #only: a plugin's program keeps folders of its own beside the pages, and each one counted as a page
+    #showed a comic as gaining pages it had not got
     try:
-        return len([f for f in os.listdir(folder) if f not in (METADATA_FILE, SET_ASIDE)])
+        with os.scandir(folder) as entries:
+            return sum(1 for entry in entries if entry.name != METADATA_FILE
+                       and not entry.name.endswith(UNFINISHED) and entry.is_file())
     except OSError:
         return 0
+
+
+def holds_nothing(folder):
+    #whether a comic's folder has nothing in it but its metadata, so it can go without losing anything. not
+    #the same as having no pages: what a plugin's program keeps there - the map of a site it spent an hour
+    #reading, or pages a stopped run had yet to take in - is what its next run carries on from
+    try:
+        return not [name for name in os.listdir(folder) if name != METADATA_FILE]
+    except OSError:
+        return False
