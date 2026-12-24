@@ -15,6 +15,12 @@ services:
     container_name: zcm-updater
     restart: unless-stopped
 
+    # keep this: every page a browser opens leaves helper processes that outlive it, and they are handed to
+    # the container's first process, which here is python and never collects them. They pile up as zombies
+    # (over a thousand in three days) until the container is recreated. `init` puts docker's own small init
+    # in front, which does collect them. With `docker run` the same thing is `--init`.
+    init: true
+
     # CHANGE ME: must match the owner of the library folder, which `ls -n` will tell you. Without it
     # scraped pages land owned by root and whatever shares the library cannot read them.
     user: "1001:100"
