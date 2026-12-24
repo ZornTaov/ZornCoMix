@@ -238,6 +238,13 @@ def test_webkits_memory_is_left_alone_off_linux_or_without_meminfo(monkeypatch, 
     assert window.limit_webkit_memory(str(tmp_path / "no-proc")) is None
 
 
+def test_a_dead_web_process_is_brought_back_but_not_without_end():
+    lately = []
+    assert [window.may_reload(lately, t) for t in (0, 10, 20, 30)] == [True, True, True, False]
+    #a minute on, the first of them no longer counts
+    assert window.may_reload(lately, 61) is True
+
+
 def test_the_heartbeat_follows_the_place_the_reader_saved_not_the_page_it_opened_at():
     names = {"e43a744f3f0b": "MyComic", "abc123": "Other"}
     #opened at page 1, read on to page 40: the address never changes, the saves do
@@ -281,6 +288,16 @@ def test_a_web_process_that_ends_is_logged_with_its_reason_without_asking_the_re
     assert app._names == {}
     app._names["abc123"] = "MyComic"
     assert "reading MyComic page 6" in window.ended_line(Reason(), app)
+
+
+def test_the_line_for_a_web_process_that_ended_says_what_the_app_does_about_it():
+    class Reason:
+        value_nick = "crashed"
+
+    app = window.App(dict(window.DEFAULTS))
+    #the app reloads the page when it can; only when it cannot is the reader asked to restart
+    assert window.ended_line(Reason(), app, "Reloading the page").endswith(". Reloading the page")
+    assert window.ended_line(Reason(), app).endswith(". Close the reader and open it again")
 
 
 def test_the_server_half_never_needs_pywebview():

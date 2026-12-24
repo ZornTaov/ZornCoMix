@@ -478,11 +478,12 @@ def heartbeat(app, every=60):
 #the process that draws the page can end while the window stays open, showing its last picture and answering
 #nothing: it looks like a freeze, and the heartbeat only shows the process missing up to a minute later. this is
 #WebKit's reason for it ("crashed" is also what it says of a process killed from outside), said at once. on the
-#window's own thread, so the reader is not asked for a name: one the heartbeat has not looked up is an id
-def ended_line(reason, app):
+#window's own thread, so the reader is not asked for a name: one the heartbeat has not looked up is an id. `then`
+#is what the app does about it, which only the caller knows
+def ended_line(reason, app, then="Close the reader and open it again"):
     said = getattr(reason, "value_nick", None) or str(reason)
-    return "WebKit's web process ended: {0}; {1}. Close the reader and open it again".format(
-        said, place(app._address, app._names, app._turned, ask=False))
+    return "WebKit's web process ended: {0}; {1}. {2}".format(
+        said, place(app._address, app._names, app._turned, ask=False), then)
 
 
 SETTINGS_PAGE = """<!DOCTYPE html>
@@ -670,6 +671,17 @@ class App:
             self._server = None
 
 
+#whether a dead web process may be brought back, given when it has been brought back lately: three times in a
+#minute at most, so a page that kills the process as it loads is left as it is rather than reloaded without end.
+#the times are kept in `lately`, which this adds to
+def may_reload(lately, now, most=3, within=60):
+    lately[:] = [then for then in lately if now - then < within]
+    if len(lately) >= most:
+        return False
+    lately.append(now)
+    return True
+
+
 def hook_gtk(window, settings, app):
     #WebKitGTK only. pywebview sends clicked target=_blank links to the system browser, but a script's
     #window.open comes through WebKit's "create" signal, which it leaves unconnected, so the reader's "Open link"
@@ -688,8 +700,23 @@ def hook_gtk(window, settings, app):
         #no view of its own: WebKit makes no window
         return None
 
+    lately = []
+
+    #the web process dying (an image decoder falling over with no memory left, say) leaves the window and the
+    #network process alive, so the last frame stays on screen and nothing says it is dead. it is said at once, with
+    #where the reader was, and the page is loaded again: the reader's route is in the address's # and its place is
+    #on the server, so the comic opens where it was. not when the app itself stopped it, which is only said
     def ended(view, reason):
-        print("{0}: {1}".format(APP, ended_line(reason, app)), flush=True)
+        nick = getattr(reason, "value_nick", None) or str(reason)
+        if nick == "terminated-by-api":
+            print("{0}: {1}".format(APP, ended_line(reason, app, "The app stopped it itself")), flush=True)
+            return
+        if may_reload(lately, time.monotonic()):
+            print("{0}: {1}".format(APP, ended_line(reason, app, "Reloading the page")), flush=True)
+            view.reload()
+        else:
+            print("{0}: {1}".format(APP, ended_line(reason, app, "It has ended again and again, so the page is left "
+                                                    "as it is. Close the reader and open it again")), flush=True)
 
     def history(gtk_window, event, view):
         mods = event.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
