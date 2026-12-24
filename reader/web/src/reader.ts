@@ -13,7 +13,10 @@ import { closeGoto, openGoto } from "./gotodialog";
 import { attachHold } from "./hold";
 import { closePageMenu, inApp, openPageMenu, pageAtElement } from "./pagemenu";
 
-const CACHE = 24;
+// pages kept beyond the ones on screen and the ones wanted next, for a turn back past "behind". a decoded page is
+// width x height x 4 bytes, so a long page of a few thousand pixels is 20 MB or more, and a window that kept 24 of
+// them (the old fixed count) grew a 2 GB laptop's web process to 700 MB and then died in the image decoder
+const SPARE = 2;
 
 export async function openReader(root: HTMLElement, id: string, startAt: number | null, leave: (from: Comic) => void,
                                  trial = false): Promise<() => void> {
@@ -89,8 +92,12 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   function keepNear(pages: number[]) {
     const keep = new Set(pages);
     for (const n of [...images.keys()]) {
-      if (images.size <= CACHE) break;
-      if (!keep.has(n)) images.delete(n);
+      if (images.size <= keep.size + SPARE) break;
+      if (keep.has(n)) continue;
+      // its source taken away too: a picture only forgotten is decoded until the collector gets to it, which
+      // under memory pressure is later than the next few turns' worth of new pages
+      images.get(n)?.removeAttribute("src");
+      images.delete(n);
     }
   }
 
