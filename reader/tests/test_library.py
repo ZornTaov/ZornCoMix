@@ -4,6 +4,8 @@ import json
 import os
 import zipfile
 
+import pytest
+
 from conftest import comic_folder, page_names, png
 
 from comiclib import cbz, comicinfo
@@ -115,6 +117,16 @@ def test_each_comic_says_where_it_is_shelved_and_what_its_comicinfo_calls_it(lib
         ("Issues", "Second", "MyComic", "2", "An Author")
     assert by_name["MyComic 10"]["number"] == "10"
     assert by_name["Alone"]["place"] == "", "a folder holding only its own comic is that comic"
+
+
+@pytest.mark.parametrize("name, shelf, place", [
+    ("My Comic", "My_Comic", ""), ("MyComic!", "MyComic", ""), ("MyComic", "SomeAuthor", "CBZs/SomeAuthor"),
+    #joined or punctuated otherwise is the same name; a word more or fewer is another
+    ("My Comic Two", "My_Comic", "CBZs/My_Comic")])
+def test_a_folder_named_loosely_after_its_only_comic_is_that_comic(library, make_app, name, shelf, place):
+    folder = comic_folder(library, name, 2, settings={"cbz_path": "CBZs/{0}/{0}.cbz".format(shelf)})
+    cbz.write(str(library / "CBZs" / shelf / (shelf + ".cbz")), str(folder), page_names(folder))
+    assert only(make_app())["place"] == (place or "CBZs")
 
 
 def test_a_comic_shares_the_folder_of_its_name_with_another_comic_shelved_in_it(library, make_app):

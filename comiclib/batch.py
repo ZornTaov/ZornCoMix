@@ -12,7 +12,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from comiclib import exits, runlogs, runrecord
+from comiclib import exits, intake, plugins, runlogs, runrecord
 from comiclib.cbz import default_shelf
 from comiclib.chapters.index import index_path
 from comiclib.config import load_config
@@ -39,10 +39,26 @@ def say(line):
         sys.stdout.flush()
 
 
+def gained_so_far(comic):
+    #(pages, chapters waiting) a comic being scraped right now has got this run, for the log and the web page.
+    #a plugin's program leaves what it fetches aside until it ends, so that is looked at as well as the
+    #comic's own folder: otherwise a comic hundreds of pages into a catch-up shows nothing until it is done
+    pages, chapters = folder_pages(comic.folder) - comic.before, 0
+    if is_plugin_comic(comic):
+        try:
+            plugin = plugins.load(comic.metadata["settings"]["scraper"], with_hooks=False)
+            staged, chapters = intake.waiting(plugin, comic.folder, comic.metadata)
+            pages += staged
+        except (plugins.PluginError, OSError):
+            #only the count is missing; the run itself says what is wrong with the plugin
+            pass
+    return max(pages, 0), chapters
+
+
 def still_running(runnable, every, stop):
     #a comic with hundreds of pages to fetch can hold the log still for minutes, which looks exactly
     #like the whole run having wedged. this says what is in flight, for how long, and how far it has
-    #got - counted from the folder, since the scraper's own output is not readable until it exits.
+    #got - counted from the files, since the scraper's own output is not readable until it exits.
     while not stop.wait(every):
         busy = [c for c in runnable if c.started_at and c.code is None]
         if not busy:
@@ -50,8 +66,9 @@ def still_running(runnable, every, stop):
         now = time.time()
         parts = []
         for comic in sorted(busy, key=lambda c: c.started_at):
-            gained = folder_pages(comic.folder) - comic.before
-            so_far = ", +{0} page(s)".format(gained) if gained > 0 else ""
+            gained, chapters = gained_so_far(comic)
+            so_far = ", +{0} page(s)".format(gained) if gained else ""
+            so_far += ", {0} chapter(s) waiting".format(chapters) if chapters else ""
             parts.append("{0} ({1:.0f}s{2})".format(comic.name, now - comic.started_at, so_far))
         say("  ...     still going: {0}".format("; ".join(parts)))
 

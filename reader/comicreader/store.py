@@ -128,6 +128,15 @@ class Store:
             self.db.commit()
         return moved > 0
 
+    def carry_series(self, old, new):
+        #what is kept for a comic's chapters together, under its name, when the comic has been given another:
+        #the settings remembered for all of them, and a cover chosen for the series
+        with self.lock:
+            for table, column in (("settings", "scope"), ("covers", "target")):
+                self.db.execute("UPDATE OR IGNORE {0} SET {1} = ? WHERE {1} = ?".format(table, column),
+                                ("series:" + new, "series:" + old))
+            self.db.commit()
+
     def forget_progress(self, series):
         with self.lock:
             self.db.execute("DELETE FROM progress WHERE series = ?", (series,))
