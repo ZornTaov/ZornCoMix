@@ -31,6 +31,9 @@ const SWIPE = 50;
 const DOUBLE = 280;
 // how long after a tap read from touches a mouse press is taken for the engine's copy of that tap
 const SYNTHESIZED = 800;
+// a finger held this long is asking for the menu on what is under it, not tapping: engines send their
+// contextmenu at half a second, and some still send the finger's lift after it
+const HELD = 450;
 
 // scrolls: the target is scrolled by the browser itself, with its own momentum, so one finger is left to
 // it - neither captured nor turned into swipes, which a zoomed strip panned sideways would be. a mouse has
@@ -52,7 +55,7 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
   // that does send them has its taps read from the pointers alone, never twice
   let touchPointers = false;
   // one finger down, read from touches, for an engine that sends no pointers for it
-  let touch: { startX: number; startY: number; moved: boolean } | null = null;
+  let touch: { startX: number; startY: number; moved: boolean; at: number } | null = null;
   // when a tap was last read from touches, so the mouse events made up from it are not read as a second
   let touchTapAt = -Infinity;
 
@@ -80,6 +83,8 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
     // up from a finger's tap, and never its pointerup, so kept it would sit in `pointers` for good and every
     // tap after it would be taken for a second finger's
     if (event.pointerType === "mouse" && event.buttons === 0) return;
+    // the right button is for a menu, the browser's or the app's: read as a tap, it turned the page under it
+    if (event.pointerType === "mouse" && event.button === 2) return;
     // the mouse events an engine makes up from a tap already read from its touches: the same tap again
     if (event.pointerType === "mouse" && performance.now() - touchTapAt < SYNTHESIZED) return;
     // a video's controls, or flash being played, take their own taps; capturing them here would turn the
@@ -128,6 +133,7 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
     const totalX = held.x - held.startX;
     const totalY = held.y - held.startY;
     if (!moved) {
+      if (event.pointerType === "touch" && performance.now() - held.at >= HELD) return;
       tapAt(held.x, held.y);
       return;
     }
@@ -162,7 +168,7 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
     }
     if (event.touches.length === 1) {
       const finger = event.touches[0];
-      touch = { startX: finger.clientX, startY: finger.clientY, moved: false };
+      touch = { startX: finger.clientX, startY: finger.clientY, moved: false, at: performance.now() };
       return;
     }
     // a second finger: never a tap, whichever lifts first
@@ -196,8 +202,9 @@ export function attachGestures(target: HTMLElement, on: GestureHandlers, scrolls
     if (one && event.type === "touchend" && event.touches.length === 0 && !touchPointers) {
       const finger = event.changedTouches[0];
       if (!one.moved && Math.hypot(finger.clientX - one.startX, finger.clientY - one.startY) <= TAP_SLOP) {
+        // held, any mouse events made up from it are still its own, and no tap either
         touchTapAt = performance.now();
-        tapAt(finger.clientX, finger.clientY);
+        if (touchTapAt - one.at < HELD) tapAt(finger.clientX, finger.clientY);
       }
     }
     if (!pinch || event.touches.length === 2) return;

@@ -20,7 +20,7 @@ from comiclib.cookies import as_args
 from comiclib.exits import USAGE
 from comiclib.library import Comic, find_comics
 from comiclib.metadata import METADATA_FILE, settings_to_argv, write_json
-from comiclib.pages import count as folder_pages
+from comiclib.pages import holds_nothing
 from comiclib.paths import config_folder
 from comiclib.web.edits import rewind_command
 from comiclib.web.uploads import Refused, mark_queued, place
@@ -236,7 +236,8 @@ class Runner:
             self.waiting = [job for job in self.waiting if job.id != job_id]
             return len(self.waiting) != before
 
-    def submit_update(self, names, why):
+    def submit_update(self, names, why, asked=False):
+        #asked: started by somebody pressing Update on the page, rather than by the clock, a file or an edit
         names = list(names or [])
 
         def work(job):
@@ -248,6 +249,13 @@ class Runner:
             job.comics = runnable
             if not runnable:
                 return 0
+            #the limit is there so one comic that hangs does not hold up every comic behind it. one comic
+            #asked for by itself has none behind it, and may have hundreds of pages to catch up on: cut off
+            #every half hour, it had to be started again by hand until it was done. it runs until it is done,
+            #as a new comic does, and can be stopped here. counted after the names are matched, since one
+            #name can be a wildcard for a whole group
+            if asked and names and len(runnable) == 1:
+                chosen.timeout = 0
             return run_batch(comics, runnable, chosen)
 
         if not names:
@@ -420,7 +428,7 @@ class Runner:
                 listing, every = listings.get(comic.name), cuts.get(comic.name)
                 if not (listing or every):
                     continue
-                if not folder_pages(comic.folder):
+                if holds_nothing(comic.folder):
                     #a comic that saved nothing leaves nothing behind but the note we just wrote, which
                     #would otherwise make the folder look like a comic that is already in the library
                     try:
@@ -474,7 +482,7 @@ class Runner:
             for comic in job.comics:
                 #a comic that took nothing in leaves only the metadata just written, which would make the
                 #folder look like a comic already in the library and refuse it being added again
-                if not comic.ok and not folder_pages(comic.folder):
+                if not comic.ok and holds_nothing(comic.folder):
                     try:
                         os.remove(os.path.join(comic.folder, METADATA_FILE))
                         os.rmdir(comic.folder)
@@ -542,16 +550,17 @@ class Runner:
         mark_queued(self.args.root, chosen["id"], True)
         return self.submit(Job("upload", "Upload {0}".format(chosen["pages_at"]), work))
 
-    def submit_move(self, name, into):
-        #a comic moved to another folder: in the queue, so it is never renamed out from under a scrape. it is
-        #looked up and planned again when its turn comes, since the library may have changed while it waited
+    def submit_move(self, name, into, rename=None):
+        #a comic moved to another folder or given another name: in the queue, so it is never renamed out from
+        #under a scrape. it is looked up and planned again when its turn comes, since the library may have
+        #changed while it waited
         def work(job):
             args = with_config(self.args)
             comic = find_comic(args, name)
             try:
                 if comic is None:
                     raise moving.Refused("there is no comic named {0} any more".format(name))
-                planned = moving.plan(comic.folder, args.root, into, args.max_depth)
+                planned = moving.plan(comic.folder, args.root, into, args.max_depth, rename)
                 for line in moving.carry_out(planned):
                     print("{0}: {1}".format(name, line), flush=True)
             except (moving.Refused, OSError, ValueError) as error:
@@ -560,6 +569,10 @@ class Runner:
                 return 1
             job.outcome = "now {0}".format(planned["to"])
             print("{0}: {1}".format(job.label, job.outcome), flush=True)
+            if planned["retell"]:
+                #its archives still say the old name inside, which is what a reader goes by. a job of its own,
+                #so one that fails leaves a comic renamed, not a rename that looks to have failed
+                self.submit_comicinfo(planned["to"])
             return 0
 
         return self.submit(Job("move", move_label(name), work))

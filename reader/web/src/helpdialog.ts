@@ -7,9 +7,9 @@ import { defaults } from "./settings";
 
 let open: (() => void) | null = null;
 
-// a dialog of any kind is over the page: what is under it takes no keys while it is
+// a dialog of any kind, or a page's menu, is over the page: what is under it takes no keys while it is
 export function dialogOpen(): boolean {
-  return document.querySelector(".dialog-back") !== null;
+  return document.querySelector(".dialog-back, .page-menu-back") !== null;
 }
 
 // ? asked for, and not typed into a box

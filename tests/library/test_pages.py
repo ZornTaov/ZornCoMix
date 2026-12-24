@@ -89,6 +89,26 @@ def test_a_page_saved_the_old_way_is_the_same_page_saved_now():
     assert page_key("page.jpg.png") == page_key(saved_name("https://example.com/page.jpg"))
 
 
+def test_only_files_count_as_pages(tmp_path):
+    #the map a plugin's program keeps, its staging and the pages set aside are folders, and each used to
+    #count as a page gained. a page kept as a note is one; one half written is not yet
+    for name in ("0001_a.jpg", "0002_b.url", "0003_c.jpg.writing", "mirror_metadata.json"):
+        (tmp_path / name).write_bytes(b"x")
+    for name in (".wayback", ".plugin-staging", ".set aside"):
+        (tmp_path / name).mkdir()
+    assert pages_module.count(str(tmp_path)) == 2
+    assert pages_module.count(str(tmp_path / "gone")) == 0
+
+
+def test_a_comic_with_no_pages_can_still_hold_something(tmp_path):
+    (tmp_path / "mirror_metadata.json").write_bytes(b"{}")
+    assert pages_module.holds_nothing(str(tmp_path))
+    #an hour's map of a site, with no page fetched yet
+    (tmp_path / ".wayback").mkdir()
+    assert pages_module.count(str(tmp_path)) == 0 and not pages_module.holds_nothing(str(tmp_path))
+    assert not pages_module.holds_nothing(str(tmp_path / "gone"))
+
+
 def test_a_folder_is_listed_once_with_every_files_size(tmp_path, monkeypatch):
     #one listing answers both what the files are and how big each is, on windows and linux alike; nothing
     #asks file by file, which on a network share was a round trip for every page of the comic

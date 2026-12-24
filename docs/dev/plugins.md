@@ -5,7 +5,13 @@ A comic another program scrapes has `settings.scraper` (the plugin's folder name
 gives `run_plugin.py` just the comic, `batch.program` picks that over `mirror_base` and gives it a
 `--deadline` a little inside the batch's timeout - killed by the timeout instead, a long catch-up would be
 thrown away every day. The program runs in `<comic>/.plugin-staging/` and what it wrote is taken in after;
-a run killed part way leaves it there, and the next run takes in whatever of it is whole first. On Linux
+a run killed part way leaves it there, and the next run takes in whatever of it is whole first. A program
+leaving loose pages may leave a `.url` shortcut (starting `[InternetShortcut]`, as `standin.note_body` writes
+them) for a page it could not get: `intake.is_stand_in` takes it as a page, numbered in its place and drawn as
+a stand-in, where any other note is a log and left out. Its pages sort by name, so such a program numbers
+them; with `"order_prefix": true` in its `plugin.json` that leading `NNN_` is put aside as they are taken in
+(`own_order_put_aside`), giving `0001_page.png` rather than `0001_00001_page.png` - opt-in, since a site naming
+pages `2005_08_23.jpg` would lose the year, and kept anyway where dropping it would leave two pages one name. On Linux
 the program shares `run_plugin`'s process group, so the batch's `killpg` takes it too.
 
 Each plugin is the user's own, in its own repository, the program itself usually a submodule in its

@@ -245,11 +245,59 @@ def test_a_dead_web_process_is_brought_back_but_not_without_end():
     assert window.may_reload(lately, 61) is True
 
 
+def test_the_heartbeat_follows_the_place_the_reader_saved_not_the_page_it_opened_at():
+    names = {"e43a744f3f0b": "MyComic", "abc123": "Other"}
+    #opened at page 1, read on to page 40: the address never changes, the saves do
+    assert window.place("http://my-nas:8082/#/read/e43a744f3f0b/1", names, ("e43a744f3f0b", 39)) == \
+        "reading MyComic page 40 (#/read/e43a744f3f0b/1)"
+    #the address without its page, as the reader leaves it once a comic is open
+    assert window.place("http://my-nas:8082/#/read/e43a744f3f0b", names, ("e43a744f3f0b", 0)) == \
+        "reading MyComic page 1 (#/read/e43a744f3f0b)"
+    #a save from the comic before is not this one's page
+    assert window.place("http://my-nas:8082/#/read/abc123", names, ("e43a744f3f0b", 39)) == \
+        "reading Other (#/read/abc123)"
+    #tried at random: nothing saved yet
+    assert window.place("http://my-nas:8082/#/read/abc123/try", names) == "reading Other (#/read/abc123/try)"
+
+
 def test_the_page_tells_the_app_where_it_is():
     app = window.App(dict(window.DEFAULTS))
     app.seen("http://my-nas:8082/#/read/abc/1")
     app.seen(None)
     assert app._address == "http://my-nas:8082/#/read/abc/1"
+    app.turned("abc", 41)
+    app.turned("abc", "42")
+    app.turned("abc", True)
+    assert app._turned == ("abc", 41)
+
+
+def test_a_web_process_that_ends_is_logged_with_its_reason_without_asking_the_reader(monkeypatch):
+    class Reason:
+        value_nick = "exceeded-memory-limit"
+
+    def asked(*args, **kwargs):
+        raise AssertionError("the reader was asked on the window's own thread")
+
+    monkeypatch.setattr(window.urllib.request, "urlopen", asked)
+    app = window.App(dict(window.DEFAULTS))
+    app.seen("http://my-nas:8082/#/read/abc123")
+    app.turned("abc123", 5)
+    line = window.ended_line(Reason(), app)
+    assert "ended: exceeded-memory-limit; reading abc123 page 6 (#/read/abc123)." in line
+    #still to be looked up by the heartbeat, and named once it has been
+    assert app._names == {}
+    app._names["abc123"] = "MyComic"
+    assert "reading MyComic page 6" in window.ended_line(Reason(), app)
+
+
+def test_the_line_for_a_web_process_that_ended_says_what_the_app_does_about_it():
+    class Reason:
+        value_nick = "crashed"
+
+    app = window.App(dict(window.DEFAULTS))
+    #the app reloads the page when it can; only when it cannot is the reader asked to restart
+    assert window.ended_line(Reason(), app, "Reloading the page").endswith(". Reloading the page")
+    assert window.ended_line(Reason(), app).endswith(". Close the reader and open it again")
 
 
 def test_the_server_half_never_needs_pywebview():

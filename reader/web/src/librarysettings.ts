@@ -10,9 +10,11 @@ export interface LibrarySettings {
   // a comic read to its end since it grew - its new pages read - is taken off "recently updated" at once,
   // rather than staying there with nothing left to read until its days are up
   clearRead: boolean;
+  // Random picks only from what has a place kept, for when what is wanted is to carry on with something
+  randomStarted: boolean;
 }
 
-export const libraryDefaults: LibrarySettings = { recentDays: 14, clearRead: false };
+export const libraryDefaults: LibrarySettings = { recentDays: 14, clearRead: false, randomStarted: false };
 
 export const MAX_RECENT_DAYS = 365;
 
@@ -24,6 +26,7 @@ export function cleanLibrary(given: Partial<LibrarySettings> | null | undefined)
     out.recentDays = Math.min(MAX_RECENT_DAYS, Math.max(0, Math.round(given.recentDays)));
   }
   if (typeof given.clearRead === "boolean") out.clearRead = given.clearRead;
+  if (typeof given.randomStarted === "boolean") out.randomStarted = given.randomStarted;
   return out;
 }
 
@@ -43,6 +46,9 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
         <label><input type="checkbox" name="clearRead"> Reading a comic's new pages takes it off <i>Recently updated</i></label>
       </div>
       <div class="dialog-row">
+        <label><input type="checkbox" name="randomStarted"> <i>Random</i> picks only from comics already started</label>
+      </div>
+      <div class="dialog-row">
         <label>Theme <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
       </div>
@@ -54,9 +60,11 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
   const dialog = back.querySelector<HTMLElement>(".dialog")!;
   const days = dialog.querySelector<HTMLInputElement>('[name="recentDays"]')!;
   const clearRead = dialog.querySelector<HTMLInputElement>('[name="clearRead"]')!;
+  const randomStarted = dialog.querySelector<HTMLInputElement>('[name="randomStarted"]')!;
   const message = dialog.querySelector<HTMLElement>(".form-message")!;
   days.value = String(settings.recentDays);
   clearRead.checked = settings.clearRead;
+  randomStarted.checked = settings.randomStarted;
 
   async function save(changes: Partial<LibrarySettings>) {
     settings = cleanLibrary({ ...settings, ...changes });
@@ -78,6 +86,7 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
     save({ recentDays: Number(days.value) }).then(() => { days.value = String(settings.recentDays); });
   });
   clearRead.addEventListener("change", () => save({ clearRead: clearRead.checked }));
+  randomStarted.addEventListener("change", () => save({ randomStarted: randomStarted.checked }));
   // not one of the library's settings: it never goes to the server, so each device keeps its own
   const theme = dialog.querySelector<HTMLSelectElement>('[name="theme"]')!;
   theme.value = savedTheme();

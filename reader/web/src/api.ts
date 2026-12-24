@@ -111,6 +111,8 @@ export interface StandIn {
   address?: string;
   title?: string;
   name?: string;
+  // the file's address to give someone, ending in its name: the video's or flash's, or else the picture's
+  direct?: string;
 }
 
 // what the info page shows of a comic. about is its ComicInfo, said what its metadata keeps as said by hand

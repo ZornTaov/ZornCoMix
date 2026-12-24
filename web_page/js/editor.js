@@ -125,6 +125,7 @@ async function openEditor(name) {
   if (!runs && !edits && !logs) $("edit-runs").innerHTML = `<div class="empty">Never run, and never edited here.</div>`;
 
   $("e-move-into").value = parentOf(detail.name);
+  $("e-move-name").value = detail.name.slice(detail.name.lastIndexOf("/") + 1);
   showPlaces(movePlaces(detail.name));
   placesAsked = false;
   $("edit-move-box").open = false;
@@ -210,7 +211,7 @@ $("edit-move-box").addEventListener("toggle", async () => {
   }
 });
 
-//the move button only ever does what was last shown, so a folder typed after looking has to be looked at
+//the move button only ever does what was last shown, so a folder or name typed after looking has to be looked at
 let moveChecked = null;
 function resetMove() {
   moveChecked = null;
@@ -219,18 +220,19 @@ function resetMove() {
   $("e-move-go").disabled = true;
 }
 
-$("e-move-into").addEventListener("input", resetMove);
+["e-move-into", "e-move-name"].forEach((id) => $(id).addEventListener("input", resetMove));
 $("e-move-check").addEventListener("click", async () => {
-  const msg = $("edit-msg"), into = $("e-move-into").value.trim();
+  const msg = $("edit-msg");
+  const asked = { into: $("e-move-into").value.trim(), rename: $("e-move-name").value.trim() };
   resetMove();
   msg.className = "msg"; msg.textContent = "Looking…";
   try {
-    const result = await post("/api/move", { name: editing.name, into, dry_run: true });
+    const result = await post("/api/move", { name: editing.name, ...asked, dry_run: true });
     $("e-move-plan").innerHTML = result.lines.map((line) =>
       `<div class="${line.stays ? "stays" : ""}">${esc(line.text)}</div>`).join("");
     $("e-move-plan").hidden = false;
     $("e-move-go").disabled = false;
-    moveChecked = into;
+    moveChecked = asked;
     msg.textContent = "";
   } catch (error) {
     msg.className = "msg bad";
@@ -241,7 +243,7 @@ $("e-move-go").addEventListener("click", async () => {
   const msg = $("edit-msg");
   if (moveChecked === null) return;
   try {
-    const result = await post("/api/move", { name: editing.name, into: moveChecked });
+    const result = await post("/api/move", { name: editing.name, ...moveChecked });
     //the comic is about to have another name, so nothing more is saved under this one
     ["edit-save", "edit-save-update", "e-move-check", "e-move-go"].forEach((id) => { $(id).disabled = true; });
     msg.className = "msg good";

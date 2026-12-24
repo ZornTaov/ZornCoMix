@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
+from comicreader import handoff
 from comicreader.config import Config
 
 APP = "ZornCoMix Reader"
@@ -56,6 +57,10 @@ DEFAULTS = {
     #hand-off, "flash" and "link", given the name of what is opening as its last argument; run without waiting,
     #its failures ignored. empty runs nothing. kept out of the settings page: it is the machine's, not the reader's
     "announce": {},
+    #programs a page can be sent to from its right-click menu, each a name and a command (a list: the program and
+    #its arguments), with {file}, {url}, {title} and {page} filled in: the page's own file, saved for it to take,
+    #its address, the comic's title and the page's number. kept out of the settings page, as announce is
+    "send_to": {},
     "width": 1200,
     "height": 800,
     "maximized": False,
@@ -348,6 +353,23 @@ if (!window.__zcmSettingsKey) {
   window.addEventListener("hashchange", zcmSeen);
   window.addEventListener("pywebviewready", zcmSeen);
   zcmSeen();
+  //the reader rewrites its address without a hashchange (a page to open at is dropped once opened), and a page
+  //turned never reaches the address at all: the place it saves as it reads is where it is
+  var replace = history.replaceState;
+  history.replaceState = function () {
+    var done = replace.apply(this, arguments);
+    zcmSeen();
+    return done;
+  };
+  var fetched = window.fetch;
+  window.fetch = function (resource, init) {
+    try {
+      var saved = String(resource).match(/\\/api\\/comics\\/([^\\/?]+)\\/progress$/);
+      if (saved && init && init.method === "PUT" && window.pywebview && window.pywebview.api && window.pywebview.api.turned)
+        window.pywebview.api.turned(saved[1], JSON.parse(init.body).position);
+    } catch (error) {}
+    return fetched.apply(this, arguments);
+  };
 }
 """
 
@@ -403,10 +425,12 @@ def megabytes(kb):
 
 #where the page is, as a person would say it: a comic's name looked up once by its id, with the id kept
 #when the reader cannot be asked (a password, or the server is the thing that stopped)
-READ_ROUTE = re.compile(r"^/read/([^/?]+)/(\d+)")
+READ_ROUTE = re.compile(r"^/read/([^/?]+)(?:/(\d+))?")
 
 
-def place(address, names):
+#the page is the one last saved for the comic on screen (turned: its id and position, from 0); the address's own
+#page is only where it opened, and a comic tried at random saves nothing until it is really read
+def place(address, names, turned=None, ask=True):
     if not address:
         return "no page yet"
     parts = urllib.parse.urlsplit(address)
@@ -414,7 +438,11 @@ def place(address, names):
     if not found:
         return "at #" + parts.fragment if parts.fragment else "at " + address
     comic = found.group(1)
-    if comic not in names:
+    if turned and turned[0] == comic:
+        page = str(turned[1] + 1)
+    else:
+        page = found.group(2)
+    if ask and comic not in names:
         names[comic] = None
         try:
             asked = "{0}://{1}/api/comics/{2}".format(parts.scheme, parts.netloc, comic)
@@ -422,10 +450,10 @@ def place(address, names):
                 names[comic] = json.load(response).get("title")
         except (OSError, ValueError, AttributeError):
             pass
-    return "reading {0} page {1} (#{2})".format(names[comic] or comic, found.group(2), parts.fragment)
+    return "reading {0}{1} (#{2})".format(names.get(comic) or comic, " page " + page if page else "", parts.fragment)
 
 
-def heartbeat_line(pid, address, names, proc="/proc"):
+def heartbeat_line(pid, address, names, proc="/proc", turned=None):
     found = processes(proc)
     family = under(pid, found)
     each = ", ".join("{0} {1}".format(found[one][0], megabytes(found[one][2])) for one in family)
@@ -433,18 +461,30 @@ def heartbeat_line(pid, address, names, proc="/proc"):
     swap = memory.get("SwapTotal", 0) - memory.get("SwapFree", 0)
     return "memory: {0} ({1} in all); {2} available, swap {3} of {4} used; {5}".format(
         each, megabytes(sum(found[one][2] for one in family)), megabytes(memory.get("MemAvailable", 0)),
-        megabytes(swap), megabytes(memory.get("SwapTotal", 0)), place(address, names))
+        megabytes(swap), megabytes(memory.get("SwapTotal", 0)), place(address, names, turned))
 
 
 def heartbeat(app, every=60):
-    names = {}
     while True:
         #never stops for an error: a heartbeat that died quietly would look like a machine that froze
         try:
-            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, names)), flush=True)
+            print("{0}: {1}".format(APP, heartbeat_line(os.getpid(), app._address, app._names, turned=app._turned)),
+                  flush=True)
         except Exception as error:
             print("{0}: heartbeat failed: {1!r}".format(APP, error), flush=True)
         time.sleep(every)
+
+
+#the process that draws the page can end while the window stays open, showing its last picture and answering
+#nothing: it looks like a freeze, and the heartbeat only shows the process missing up to a minute later. this is
+#WebKit's reason for it ("crashed" is also what it says of a process killed from outside), said at once. on the
+#window's own thread, so the reader is not asked for a name: one the heartbeat has not looked up is an id. `then`
+#is what the app does about it, which only the caller knows
+def ended_line(reason, app, then="Close the reader and open it again"):
+    said = getattr(reason, "value_nick", None) or str(reason)
+    return "WebKit's web process ended: {0}; {1}. {2}".format(
+        said, place(app._address, app._names, app._turned, ask=False), then)
+
 
 SETTINGS_PAGE = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>ZornCoMix Reader</title><style>
@@ -509,6 +549,14 @@ window.addEventListener("pywebviewready", async function () {
 """
 
 
+COMIC_ID = re.compile(r"^[0-9A-Za-z_-]+\Z")
+
+
+#the files of pages copied or sent, kept a day (handoff.py)
+def handed_folder():
+    return os.path.join(data_folder(), "handed")
+
+
 class App:
     #what the settings page calls (pywebview's js_api: each public method, called on a thread of its own). the
     #window and the server are kept in names starting with _, which pywebview does not hand to the page
@@ -520,11 +568,53 @@ class App:
         self._served = None
         self._port = None
         self._address = None
+        self._turned = None
+        self._names = {}
 
     def seen(self, address):
         #where the page is now (KEY_SCRIPT), for the heartbeat
         if isinstance(address, str):
             self._address = address
+
+    def turned(self, comic, position):
+        #the place the reader saved as it read (KEY_SCRIPT), for the heartbeat
+        if isinstance(comic, str) and isinstance(position, int) and not isinstance(position, bool):
+            self._turned = (comic, position)
+
+    #a page's right-click menu (pagemenu.ts): the programs it can be sent to, its picture copied, and the sending.
+    #each answers {"said"} or {"problem"} for the page to show
+    def send_names(self):
+        return list(handoff.programs(self._settings.get("send_to")))
+
+    def copy_picture(self, comic, n):
+        def copied():
+            path, media = handoff.fetch(handoff.page_url(self._origin(), comic, n), handed_folder())
+            handoff.copy_picture(path, media)
+            return "Picture copied"
+        return self._handed("copied", comic, n, copied)
+
+    def send_page(self, name, comic, n, title):
+        command = handoff.programs(self._settings.get("send_to")).get(name)
+        if command is None:
+            return {"problem": "There is no {0} in send_to in the app's settings.json.".format(name)}
+        return self._handed("sent to {0}".format(name), comic, n, lambda: handoff.send(
+            name, command, self._origin(), comic, n, str(title), handed_folder()))
+
+    def _origin(self):
+        parts = urllib.parse.urlsplit(self.address())
+        return "{0}://{1}".format(parts.scheme, parts.netloc)
+
+    def _handed(self, what, comic, n, give):
+        #which page is the page's to say, and nothing else: an id and a number, so neither can be more of an address
+        if not isinstance(comic, str) or not COMIC_ID.match(comic) or type(n) is not int or n < 0:
+            return {"problem": "That is not a page the app knows."}
+        try:
+            said = give()
+        except (handoff.Refused, OSError, RuntimeError) as error:
+            print("{0}: page {1} of {2} not {3}: {4}".format(APP, n + 1, comic, what, error), flush=True)
+            return {"problem": str(error)}
+        print("{0}: page {1} of {2} {3}".format(APP, n + 1, comic, what), flush=True)
+        return {"said": said}
 
     def current(self):
         shown = {key: self._settings.get(key, "") for key in ("mode", "library", "remote", "flash_player")}
@@ -592,7 +682,7 @@ def may_reload(lately, now, most=3, within=60):
     return True
 
 
-def hook_gtk(window, settings):
+def hook_gtk(window, settings, app):
     #WebKitGTK only. pywebview sends clicked target=_blank links to the system browser, but a script's
     #window.open comes through WebKit's "create" signal, which it leaves unconnected, so the reader's "Open link"
     #and "Open flash file" did nothing. and WebKitGTK has no back/forward keys of its own, as browsers add.
@@ -613,19 +703,20 @@ def hook_gtk(window, settings):
     lately = []
 
     #the web process dying (an image decoder falling over with no memory left, say) leaves the window and the
-    #network process alive, so the last frame stays on screen and nothing says it is dead. the reader's route is in
-    #the address's # and its place is on the server, so loading the address again opens the comic where it was.
-    #not when the app itself stopped it
-    def died(view, reason):
-        nick = getattr(reason, "value_nick", str(reason))
+    #network process alive, so the last frame stays on screen and nothing says it is dead. it is said at once, with
+    #where the reader was, and the page is loaded again: the reader's route is in the address's # and its place is
+    #on the server, so the comic opens where it was. not when the app itself stopped it, which is only said
+    def ended(view, reason):
+        nick = getattr(reason, "value_nick", None) or str(reason)
         if nick == "terminated-by-api":
+            print("{0}: {1}".format(APP, ended_line(reason, app, "The app stopped it itself")), flush=True)
             return
         if may_reload(lately, time.monotonic()):
-            print("{0}: the web process ended ({1}); reloading the page".format(APP, nick), flush=True)
+            print("{0}: {1}".format(APP, ended_line(reason, app, "Reloading the page")), flush=True)
             view.reload()
         else:
-            print("{0}: the web process ended ({1}) again and again; the page is left as it is".format(APP, nick),
-                  flush=True)
+            print("{0}: {1}".format(APP, ended_line(reason, app, "It has ended again and again, so the page is left "
+                                                    "as it is. Close the reader and open it again")), flush=True)
 
     def history(gtk_window, event, view):
         mods = event.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
@@ -640,6 +731,20 @@ def hook_gtk(window, settings):
             return True
         return False
 
+    #a mouse's back/forward buttons (8 and 9, BTN_SIDE/BTN_EXTRA) are buttons, not keys, and WebKitGTK can hand
+    #them to the page as a plain click, opening whatever card is under the pointer. both press and release are
+    #kept from the page, so no half of a click reaches it, and only a single press moves (a quick double press
+    #also sends a 2BUTTON_PRESS, which would go back twice)
+    def side_button(view, event):
+        if event.button not in (8, 9):
+            return False
+        if event.type == Gdk.EventType.BUTTON_PRESS:
+            if event.button == 8 and view.can_go_back():
+                view.go_back()
+            elif event.button == 9 and view.can_go_forward():
+                view.go_forward()
+        return True
+
     def connect():
         browser = BrowserView.instances[window.uid]
         #WebKit's caches sized for one document, not a browser's many: decoded pictures of pages long passed are
@@ -648,9 +753,13 @@ def hook_gtk(window, settings):
         #nothing. pywebview makes this context itself (storage_path), so it is set here, once the view exists
         browser.webview.get_context().set_cache_model(webkit.CacheModel.DOCUMENT_BROWSER)
         browser.webview.connect("create", opened)
-        browser.webview.connect("web-process-terminated", died)
+        browser.webview.connect("web-process-terminated", ended)
         #on the toplevel window, so the keys work wherever the focus is; it sees a key before the page does
         browser.window.connect("key-press-event", history, browser.webview)
+        #on the view itself: a button goes to the widget under the pointer first and up to the window last, by
+        #which time WebKit has already made it a click
+        browser.webview.connect("button-press-event", side_button)
+        browser.webview.connect("button-release-event", side_button)
         return False
 
     GLib.idle_add(connect)
@@ -716,7 +825,7 @@ def run_window(settings, folder=None, show_settings=False, title=APP):
     window.events.restored += restored
     window.events.resized += resized
     window.events.closing += closing
-    window.events.shown += lambda: hook_gtk(window, settings)
+    window.events.shown += lambda: hook_gtk(window, settings, app)
     #not private: the reader keeps its theme in the page's localStorage, and the HTTP cache spares the server
     #thumbnails it has already sent. one for every library and address, as a browser's profile is
     storage = os.path.join(data_folder(), "webview")
