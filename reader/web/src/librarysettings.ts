@@ -73,7 +73,6 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
       </div>
       <p class="muted">A comic or folder is hidden from its ⋯ menu. Hidden ones are left off the shelves, the
         search and <i>Random</i>, for everyone who opens the library, until this is ticked.</p>
-      <div class="hidden-list"></div>
       <div class="dialog-row">
         <label>Theme <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
@@ -88,36 +87,15 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
   const clearRead = dialog.querySelector<HTMLInputElement>('[name="clearRead"]')!;
   const randomStarted = dialog.querySelector<HTMLInputElement>('[name="randomStarted"]')!;
   const showHidden = dialog.querySelector<HTMLInputElement>('[name="showHidden"]')!;
-  const hiddenList = dialog.querySelector<HTMLElement>(".hidden-list")!;
   const message = dialog.querySelector<HTMLElement>(".form-message")!;
   days.value = String(settings.recentDays);
   clearRead.checked = settings.clearRead;
   randomStarted.checked = settings.randomStarted;
   showHidden.checked = settings.showHidden;
 
-  // what is hidden, each with a way to put it back: the list is the only place a hidden folder, which has no
-  // card while it is hidden, can be brought back from
-  function drawHidden() {
-    hiddenList.replaceChildren();
-    for (const path of settings.hidden) {
-      const row = el("div", "dialog-row");
-      const name = el("span");
-      name.textContent = path;
-      const back = el("button");
-      back.textContent = "Show again";
-      back.onclick = () => {
-        save({ hidden: settings.hidden.filter((each) => each !== path) });
-      };
-      row.append(name, back);
-      hiddenList.append(row);
-    }
-  }
-  drawHidden();
-
   async function save(changes: Partial<LibrarySettings>) {
     settings = cleanLibrary({ ...settings, ...changes });
     changed(settings);
-    drawHidden();
     try {
       await api.saveLibrarySettings(settings);
       message.textContent = "";

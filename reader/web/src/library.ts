@@ -404,7 +404,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   }
 
   // hide from every shelf, the search and Random - or, once the hidden are shown, put back. where something is
-  // hidden by a folder above it, the folder's own menu or the list in the settings puts it back, not this one
+  // hidden by a folder above it, that folder's own menu puts it back, not this one
   function hideChoice(target: string, what: string): Choice {
     return settings.hidden.includes(target)
       ? [`Stop hiding ${what}`, () => setHidden(settings.hidden.filter((each) => each !== target)), true]
