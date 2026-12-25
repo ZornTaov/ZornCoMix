@@ -69,10 +69,8 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
         <label><input type="checkbox" name="randomStarted"> <i>Random</i> picks only from comics already started</label>
       </div>
       <div class="dialog-row">
-        <label><input type="checkbox" name="showHidden"> Show the hidden comics</label>
+        <label title="A comic or folder is hidden from its ⋯ menu. Hidden ones are left off the shelves, the search and Random, for everyone who opens the library, until this is ticked."><input type="checkbox" name="showHidden"> Show the hidden comics</label>
       </div>
-      <p class="muted">A comic or folder is hidden from its ⋯ menu. Hidden ones are left off the shelves, the
-        search and <i>Random</i>, for everyone who opens the library, until this is ticked.</p>
       <div class="dialog-row">
         <label>Theme <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
