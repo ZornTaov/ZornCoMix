@@ -6,8 +6,9 @@ import { openCoverDialog, type CoverTarget } from "./coverdialog";
 import { el, esc, fitClass, keyFocus, refusal } from "./dom";
 import { dialogOpen, helpKey, openHelp } from "./helpdialog";
 import { cleanLibrary, type LibrarySettings, libraryDefaults, openLibrarySettings } from "./librarysettings";
-import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, matches, moveTo, nearestInRow, nextIssues, openingPage,
-  pathLabel, randomPick, readShare, rememberPick, reading, recentlyUpdated, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
+import { BROWSE_LABELS, type Browse, editableTogether, type Group, grewBy, hideTarget, isHidden, matches, moveTo, nearestInRow,
+  nextIssues, openingPage, pathHidden, pathLabel, randomPick, readShare, rememberPick, reading, recentlyUpdated, shelf, shelfMove,
+  type Spot, upFrom, upTo, withoutHidden } from "./shelves";
 
 // each name encoded alone and joined with real slashes, so a folder's address reads as its path. the whole
 // rest of the address is decoded as one, so this comes back the same - a series named with a slash in it
@@ -84,15 +85,28 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   const bar = page.querySelector<HTMLElement>(".library-bar")!;
   const randomButton = page.querySelector<HTMLButtonElement>('[data-act="random"]')!;
   const scanButton = page.querySelector<HTMLButtonElement>('[data-act="scan"]')!;
-  let comics: ComicSummary[] = cached ?? [];
+  // everything the server listed, and what the shelves are drawn from: the same without what is hidden, unless
+  // the hidden are to be shown. every shelf, the search, Recently updated and Random read `comics`, so a
+  // hidden comic is left off them all by this one list
+  let everything: ComicSummary[] = cached ?? [];
   let covers: GroupCovers = cachedCovers;
   let settings: LibrarySettings = cachedSettings;
+  let comics: ComicSummary[] = [];
+  const refilter = () => { comics = settings.showHidden ? everything : withoutHidden(everything, settings.hidden); };
+  refilter();
 
   async function reload() {
     const found = await api.library();
-    comics = cached = found.comics;
+    everything = cached = found.comics;
     covers = cachedCovers = found.covers ?? {};
     settings = cachedSettings = cleanLibrary(found.settings);
+    refilter();
+  }
+
+  // the hidden list kept on the server, and the shelves drawn again from the answer by the menu's marks
+  async function setHidden(hidden: string[]) {
+    settings = cachedSettings = cleanLibrary({ ...settings, hidden });
+    await api.saveLibrarySettings(settings);
   }
 
   const toast = page.querySelector<HTMLElement>(".toast")!;
@@ -145,7 +159,9 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     // away from its own folder - in what is being read, a search, a series - a comic says which folder it is
     // from, since a shelf of archives named "Ch.01", "Ch.02" says nothing about which comic they are
     const folder = away && comic.place ? comic.place.split("/").pop()! : "";
-    const under = [issue || folder || comic.author, `${comic.pages} pages`].filter(Boolean).join(" · ");
+    // shown only while the hidden are shown, which is when it is worth knowing which ones they are
+    const hiddenNote = settings.showHidden && isHidden(comic, settings.hidden) ? "Hidden" : "";
+    const under = [hiddenNote, issue || folder || comic.author, `${comic.pages} pages`].filter(Boolean).join(" · ");
     // under "recently updated", what it gained and when goes in the corner the ⋯ leaves free below, as "new
     // pages" says its count in a corner: it once took the line under the title, and with it the folder
     const gained = growth ? grewBy(comic.added, comic.grew, Date.now() / 1000) : null;
@@ -170,7 +186,8 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
         <button class="card-menu" type="button" aria-label="More for ${esc(group.label)}" data-group="${esc(group.key)}">⋯</button></div>
       <div class="bar"><div style="width:${readShare(group.comics)}%"></div></div>
       <div class="name">${esc(group.label)}</div>
-      <div class="meta">${browse === "folder" ? "Folder" : browse === "series" ? "Series" : "Author"}</div>
+      <div class="meta">${browse === "folder" ? "Folder" : browse === "series" ? "Series" : "Author"}${
+        browse === "folder" && settings.showHidden && pathHidden(group.key, settings.hidden) ? " · Hidden" : ""}</div>
     </a>`;
   }
 
@@ -317,6 +334,10 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
       nextOf = comics;
     }
     const query = search.value.trim();
+    if (!comics.length && everything.length) {
+      main.innerHTML = '<p class="empty">Everything is hidden. <i>Show the hidden comics</i> in the library settings (⚙) brings them back.</p>';
+      return;
+    }
     if (!comics.length) {
       main.innerHTML = '<p class="empty">No comics yet. The library is looked over every few minutes; Refresh looks now.</p>';
       return;
@@ -378,7 +399,16 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     }
     choices.push(["Edit cover…", () => editCover({ target: `comic:${comic.id}`, label: comic.title, comicId: comic.id,
                                                    pages: comic.pages, fallback: api.coverUrl(comic.id, comic.cover) }), false]);
+    choices.push(hideChoice(hideTarget(comic), comic.parent || comic.kind === "chapters" ? "this whole comic" : "this comic"));
     return choices;
+  }
+
+  // hide from every shelf, the search and Random - or, once the hidden are shown, put back. where something is
+  // hidden by a folder above it, the folder's own menu or the list in the settings puts it back, not this one
+  function hideChoice(target: string, what: string): Choice {
+    return settings.hidden.includes(target)
+      ? [`Stop hiding ${what}`, () => setHidden(settings.hidden.filter((each) => each !== target)), true]
+      : [`Hide ${what} from the shelves`, () => setHidden([...settings.hidden, target]), true];
   }
 
   // a folder or series's ComicInfo, every comic in it at once; the library drawn again if anything was written
@@ -400,6 +430,8 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
     }
     choices.push(["Edit cover…", () => editCover({ target: targetOf(group), label: group.label, fallback: tileCover(group).src }),
                   false]);
+    // by folder only: a series or an author is not a place in the library, so there is no path to hide it by
+    if (browse === "folder" && group.key) choices.push(hideChoice(group.key, "this folder"));
     return choices;
   }
 
@@ -576,6 +608,7 @@ export async function openLibrary(root: HTMLElement, browse: Browse, path: strin
   // drawn again as each setting changes, so what it does is seen behind the dialog
   page.querySelector<HTMLButtonElement>('[data-act="settings"]')!.onclick = () => openLibrarySettings(settings, (changed) => {
     settings = cachedSettings = changed;
+    refilter();
     draw();
   });
   page.querySelector<HTMLButtonElement>('[data-act="help"]')!.onclick = () => openHelp("library");

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ComicSummary } from "./api";
-import { compareComics, editableTogether, grewBy, moveTo, nearestInRow, openingPage, pathOf, randomPick, readShare, reading,
-  recentlyUpdated, rememberPick, shelf, shelfMove, type Spot, upFrom, upTo } from "./shelves";
+import { compareComics, comicPath, editableTogether, grewBy, hideTarget, isHidden, moveTo, nearestInRow, openingPage, pathHidden,
+  pathOf, randomPick, readShare, reading, recentlyUpdated, rememberPick, shelf, shelfMove, type Spot, upFrom, upTo,
+  withoutHidden } from "./shelves";
 
 const comic = (over: Partial<ComicSummary>): ComicSummary => ({
   id: over.name ?? over.title ?? "x", name: over.title ?? "x", title: "MyComic", series: null, number: null,
@@ -208,6 +209,51 @@ describe("where a comic is found", () => {
     }
     expect(pathOf(list[0], "folder")).toBe("CBZs/MyComic");
     expect(pathOf(list[0], "series")).toBe("MyComic");
+  });
+});
+
+describe("hiding from the shelves", () => {
+  // a folder of comics, a comic cut into chapters, a comic of loose pages, one at the top, and a lookalike name
+  const adult = comic({ title: "Strip", name: "Strip", place: "Adult/SomeAuthor" });
+  const chapter = comic({ title: "Chapter 1", name: "Chapter 1", place: "Webcomics/MyComic", parent: "p" });
+  const chapters = comic({ title: "MyComic", name: "MyComic", place: "Webcomics/MyComic", kind: "chapters", parent: "p" });
+  const loose = comic({ title: "Pages", name: "Pages", place: "Uncompressed", kind: "folder" });
+  const lookalike = comic({ title: "Extras", name: "Extras", place: "Webcomics/MyComic Extras" });
+  const top = comic({ title: "Lone", name: "Lone", place: "" });
+  const all = [adult, chapter, chapters, loose, lookalike, top];
+
+  it("names a comic by its folder and its own name", () => {
+    expect(comicPath(adult)).toBe("Adult/SomeAuthor/Strip");
+    expect(comicPath(top)).toBe("Lone");
+  });
+
+  it("hides what is at a path and what is under it, whole names only", () => {
+    expect(pathHidden("Adult/SomeAuthor", ["Adult"])).toBe(true);
+    expect(pathHidden("Adult", ["Adult"])).toBe(true);
+    expect(pathHidden("Adults", ["Adult"])).toBe(false);
+    expect(isHidden(lookalike, ["Webcomics/MyComic"])).toBe(false);
+    expect(titles(withoutHidden(all, ["Adult", "Webcomics/MyComic", "Uncompressed/Pages"]))).toEqual(["Extras", "Lone"]);
+  });
+
+  it("is the very same list where nothing is hidden", () => {
+    expect(withoutHidden(all, [])).toBe(all);
+  });
+
+  it("hides every chapter of a comic from any one of them, and anything else by its own path", () => {
+    expect(hideTarget(chapter)).toBe("Webcomics/MyComic");
+    expect(hideTarget(chapters)).toBe("Webcomics/MyComic");
+    expect(hideTarget(loose)).toBe("Uncompressed/Pages");
+    expect(hideTarget(top)).toBe("Lone");
+    // a comic cut into chapters that sits at the top has no folder to take, so it is hidden by its own name
+    expect(hideTarget(comic({ name: "Cut", place: "", kind: "chapters" }))).toBe("Cut");
+  });
+
+  it("is never picked by Random once it is left out", () => {
+    const shown = withoutHidden(all, ["Adult"]);
+    for (const draw of [0, 0.2, 0.4, 0.6, 0.8, 0.99]) {
+      const picked = randomPick(shown, "all", "", () => draw, { started: false, recent: [] });
+      expect(picked?.id).not.toBe(adult.id);
+    }
   });
 });
 

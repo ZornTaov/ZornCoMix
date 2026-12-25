@@ -187,6 +187,17 @@ def test_the_librarys_settings_are_kept_apart_and_come_with_the_library(library,
     assert api.put("/api/library/settings", json=[1, 2]).status_code == 400
 
 
+def test_the_hidden_list_is_kept_with_the_librarys_settings_for_every_device(library, client):
+    #hiding is the page's own filter: the server keeps the list and the switch as it keeps any shelf setting, and
+    #still lists every comic, so a device that shows the hidden ones needs nothing more from it
+    single(library)
+    api, _ = client()
+    given = {"hidden": ["Manga", "Comic/MyComic"], "showHidden": False}
+    api.put("/api/library/settings", json=given)
+    assert api.get("/api/library").json()["settings"] == given
+    assert len(api.get("/api/library").json()["comics"]) == 1
+
+
 def test_a_comic_in_no_series_has_no_series_settings(library, client):
     comic_folder(library, "MyComic", 2, settings={"cbz": False})
     api, _ = client()
