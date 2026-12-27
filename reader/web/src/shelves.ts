@@ -265,6 +265,35 @@ export function matches(comic: ComicSummary, query: string): boolean {
   return words.every((word) => text.includes(word));
 }
 
+// a comic's own place in the library as a path, the way a folder is named in the address: the folder it is
+// shown in, then its own name. a hidden path hides this one, and everything under it
+export function comicPath(comic: Pick<ComicSummary, "place" | "name">): string {
+  return comic.place ? `${comic.place}/${comic.name}` : comic.name;
+}
+
+// what hiding a comic from its menu puts on the list. a chapter of a comic, or a comic cut into chapters, is
+// one of several archives that read as one, so hiding any of them takes the whole folder they sit in: hiding
+// one chapter and leaving the rest on the shelf would only be a gap. anything else is hidden by its own path
+export function hideTarget(comic: Pick<ComicSummary, "place" | "name" | "kind" | "parent">): string {
+  return comic.place && (comic.parent || comic.kind === "chapters") ? comic.place : comicPath(comic);
+}
+
+// whether a comic is at a hidden path or under one: "Adult" hides everything in that folder, "Webcomics/Oglaf"
+// one comic's folder. whole names only, so hiding "Webcomics/Oglaf" never takes "Webcomics/Oglaf Extras"
+export function pathHidden(path: string, hidden: string[]): boolean {
+  return hidden.some((each) => path === each || path.startsWith(`${each}/`));
+}
+
+export function isHidden(comic: Pick<ComicSummary, "place" | "name">, hidden: string[]): boolean {
+  return pathHidden(comicPath(comic), hidden);
+}
+
+// the library without what is hidden, or the very same list where nothing is, so what was worked out from it
+// need not be worked out again
+export function withoutHidden(comics: ComicSummary[], hidden: string[]): ComicSummary[] {
+  return hidden.length ? comics.filter((comic) => !isHidden(comic, hidden)) : comics;
+}
+
 // where the shelves go up to: a folder's parent folder, and from a series or an author the top - a series
 // named with a slash in it is still one series, never a folder inside another. null at the top already
 export function upFrom(browse: Browse, path: string): string | null {
