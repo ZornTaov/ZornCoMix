@@ -77,7 +77,7 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
       </div>
       <div class="dialog-row">
-        <label title="For a device short of memory: a page far wider than the screen is sent made to fit it. Zooming in shows less detail. The comic itself is not changed."><input type="checkbox" name="smallerPages"> Smaller copies of huge pages</label>
+        <label title="For a device short of memory: a page far wider than the screen is sent made to fit it. Zooming in fetches a sharper copy. The comic itself is not changed."><input type="checkbox" name="smallerPages"> Smaller copies of huge pages</label>
       </div>
       <p class="muted">These two are kept on this device only.</p>
       <p class="form-message" role="status"></p>
