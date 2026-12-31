@@ -12,6 +12,7 @@ import { embedFor, flashAlone, seekVideo } from "./media";
 import { closeGoto, openGoto } from "./gotodialog";
 import { attachHold } from "./hold";
 import { closePageMenu, inApp, openPageMenu, pageAtElement } from "./pagemenu";
+import { sharpWidth, widthWanted } from "./smaller";
 
 // pages kept beyond the ones on screen and the ones wanted next, for a turn back past "behind". a decoded page is
 // width x height x 4 bytes, so a long page of a few thousand pixels is 20 MB or more, and a window that kept 24 of
@@ -70,23 +71,86 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   }
 
   function image(n: number): HTMLImageElement {
+    // shown at its own size, a smaller copy would be shown smaller: that fit asks for the page as it is
+    const url = api.pageUrl(comic.id, n, comic.pages[n].v, settings.fit === "original" ? 0 : undefined);
     let img = images.get(n);
-    if (!img) {
-      img = new Image();
-      img.decoding = "async";
-      img.draggable = false;
-      img.alt = `page ${n + 1}`;
-      // which page it is, for the menu on it (pagemenu.ts)
-      img.dataset.n = String(n);
-      img.src = api.pageUrl(comic.id, n, comic.pages[n].v);
-      // its own size only known once it is here
-      img.addEventListener("load", recheckEnlarged);
+    // by the address it was asked for, which a sharper copy standing in for it keeps
+    if (!img || img.dataset.base !== url) {
+      img = picture(n, url);
+      img.dataset.base = url;
       // decoded ahead, not only fetched: a picture still being decoded when it is shown is the stutter a
       // turn should never have
       img.decode().catch(() => undefined);
       images.set(n, img);
     }
     return img;
+  }
+
+  function picture(n: number, url: string): HTMLImageElement {
+    const img = new Image();
+    img.decoding = "async";
+    img.draggable = false;
+    img.alt = `page ${n + 1}`;
+    // which page it is, for the menu on it (pagemenu.ts)
+    img.dataset.n = String(n);
+    img.src = url;
+    // its own size only known once it is here
+    img.addEventListener("load", recheckEnlarged);
+    return img;
+  }
+
+  // a smaller copy zoomed into is swapped for a sharper one, and back again once zoomed out or off the screen,
+  // so only what is being looked at costs the memory. the small one is kept to go back to
+  const smallOf = new WeakMap<HTMLImageElement, HTMLImageElement>();
+  const fetching = new Set<HTMLImageElement>();
+  let sharpenTimer: number | undefined;
+
+  // once things have held still: not at every step of a zoom or a scroll
+  function sharpenSoon() {
+    window.clearTimeout(sharpenTimer);
+    sharpenTimer = window.setTimeout(sharpen, 250);
+  }
+
+  function sharpen() {
+    if (!reader.isConnected || settings.fit === "original") return;
+    const base = widthWanted();
+    // a sharp one turned away from, still held for the way back
+    for (const [n, img] of images) {
+      const small = smallOf.get(img);
+      if (!small || img.isConnected) continue;
+      img.removeAttribute("src");
+      images.set(n, small);
+    }
+    for (const shown of reader.querySelectorAll<HTMLImageElement>(".spread img, .strip-page img")) {
+      const n = Number(shown.dataset.n);
+      const box = shown.getBoundingClientRect();
+      const seen = box.bottom > 0 && box.top < window.innerHeight && box.right > 0 && box.left < window.innerWidth;
+      const want = seen ? sharpWidth(box.width * window.devicePixelRatio, base, comic.pages[n]?.w ?? 0) : 0;
+      const small = smallOf.get(shown);
+      if (!want) {
+        if (!small) continue;
+        small.className = shown.className;
+        shown.replaceWith(small);
+        shown.removeAttribute("src");
+        images.set(n, small);
+      } else if (want > Number(shown.dataset.sharp || 0) && !fetching.has(shown)) {
+        const sharp = picture(n, api.pageUrl(comic.id, n, comic.pages[n].v, want));
+        sharp.dataset.base = shown.dataset.base;
+        sharp.dataset.sharp = String(want);
+        fetching.add(shown);
+        // swapped only once decoded, or the page would go blank under the reader's eyes
+        sharp.decode().then(() => {
+          if (!shown.isConnected || images.get(n) !== shown) return sharp.removeAttribute("src");
+          smallOf.set(sharp, small ?? shown);
+          sharp.className = shown.className;
+          shown.replaceWith(sharp);
+          if (small) shown.removeAttribute("src");
+          images.set(n, sharp);
+          // zoomed out again while it was on its way
+          sharpenSoon();
+        }).catch(() => undefined).finally(() => fetching.delete(shown));
+      }
+    }
   }
 
   function keepNear(pages: number[]) {
@@ -127,6 +191,8 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   // screen, so a zoom, a fit and the screen's own scaling are all counted however they came about
   let enlargedFrame = 0;
   function recheckEnlarged() {
+    // everything that can change how big a page is drawn comes through here
+    if (widthWanted()) sharpenSoon();
     if (settings.scaling !== "enlarged" || enlargedFrame) return;
     enlargedFrame = requestAnimationFrame(() => {
       enlargedFrame = 0;
@@ -1162,6 +1228,7 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
     portrait.removeEventListener("change", turned);
     window.removeEventListener("resize", recheckEnlarged);
     cancelAnimationFrame(enlargedFrame);
+    window.clearTimeout(sharpenTimer);
     stage.removeEventListener("wheel", wheel);
     stopGlide();
   };

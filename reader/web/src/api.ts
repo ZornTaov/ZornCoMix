@@ -2,6 +2,7 @@
 import type { InfoForm, Said } from "./comicinfoform";
 import type { LibrarySettings } from "./librarysettings";
 import type { Settings } from "./settings";
+import { widthWanted } from "./smaller";
 
 export interface ComicSummary {
   id: string;
@@ -201,7 +202,8 @@ export const api = {
   saveManyInfo: (ids: string[], stamps: ManyInfo["stamps"], changes: Said) =>
     put<ManyInfo & { told: number }>("/api/comicinfo", { ids, stamps, changes }),
   underway: () => call<{ underway: Underway | null }>("/api/comicinfo/underway"),
-  pageUrl: (id: string, n: number, v: string) => `/api/comics/${id}/pages/${n}?v=${v}`,
+  pageUrl: (id: string, n: number, v: string, width = widthWanted()) =>
+    `/api/comics/${id}/pages/${n}?v=${v}${width ? `&w=${width}` : ""}`,
   coverUrl: (id: string, v: string | null) => `/api/comics/${id}/cover${v ? `?v=${v}` : ""}`,
   groupCoverUrl: (target: string, v: string) => `/api/covers?target=${encodeURIComponent(target)}&v=${v}`,
   // a page of a comic as the cover of that comic, or of a folder, series or author it is in

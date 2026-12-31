@@ -2,6 +2,7 @@
 // read: those are kept per comic and series, and a shelf is neither
 import { api } from "./api";
 import { el, refusal } from "./dom";
+import { chooseSmallerPages, smallerPages } from "./smaller";
 import { chooseTheme, savedTheme, type Theme, THEME_LABELS } from "./theme";
 
 export interface LibrarySettings {
@@ -75,7 +76,10 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
         <label>Theme <select name="theme">${(Object.keys(THEME_LABELS) as Theme[]).map((each) =>
           `<option value="${each}">${THEME_LABELS[each]}</option>`).join("")}</select></label>
       </div>
-      <p class="muted">The theme is kept on this device only.</p>
+      <div class="dialog-row">
+        <label title="For a device short of memory: a page far wider than the screen is sent made to fit it. Zooming in fetches a sharper copy. The comic itself is not changed."><input type="checkbox" name="smallerPages"> Smaller copies of huge pages</label>
+      </div>
+      <p class="muted">These two are kept on this device only.</p>
       <p class="form-message" role="status"></p>
       <div class="dialog-row end"><button data-act="close" class="primary">Done</button></div>
     </div>`;
@@ -117,6 +121,9 @@ export function openLibrarySettings(current: LibrarySettings, changed: (settings
   const theme = dialog.querySelector<HTMLSelectElement>('[name="theme"]')!;
   theme.value = savedTheme();
   theme.addEventListener("change", () => chooseTheme(theme.value as Theme));
+  const small = dialog.querySelector<HTMLInputElement>('[name="smallerPages"]')!;
+  small.checked = smallerPages();
+  small.addEventListener("change", () => chooseSmallerPages(small.checked));
 
   function close() {
     back.remove();

@@ -225,6 +225,16 @@
               "default": "",
               "title": "V"
             }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "W"
+            }
           }
         ],
         "responses": {
