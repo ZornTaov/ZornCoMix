@@ -70,15 +70,17 @@ export async function openReader(root: HTMLElement, id: string, startAt: number 
   }
 
   function image(n: number): HTMLImageElement {
+    // shown at its own size, a smaller copy would be shown smaller: that fit asks for the page as it is
+    const url = api.pageUrl(comic.id, n, comic.pages[n].v, settings.fit === "original" ? 0 : undefined);
     let img = images.get(n);
-    if (!img) {
+    if (!img || img.getAttribute("src") !== url) {
       img = new Image();
       img.decoding = "async";
       img.draggable = false;
       img.alt = `page ${n + 1}`;
       // which page it is, for the menu on it (pagemenu.ts)
       img.dataset.n = String(n);
-      img.src = api.pageUrl(comic.id, n, comic.pages[n].v);
+      img.src = url;
       // its own size only known once it is here
       img.addEventListener("load", recheckEnlarged);
       // decoded ahead, not only fetched: a picture still being decoded when it is shown is the stutter a

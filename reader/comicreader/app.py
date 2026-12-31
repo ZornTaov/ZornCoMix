@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from comicreader import covers
 from comicreader.config import Config
 from comicreader.editing import Refused, Underway, describe_many, edit, edit_many
+from comicreader.smaller import smaller
 from comicreader.info import describe
 from comicreader.library import SCRAPE_NUMBER, Library
 from comicreader.sources import MEDIA, VIDEO_MEDIA, Busy, original
@@ -203,9 +204,11 @@ def create_app(config=None, scan_in_background=True):
         return comic, page, source, stream["numbered"]
 
     @app.get("/api/comics/{comic_id}/pages/{n}")
-    def page(comic_id: str, n: int, request: Request, v: str = ""):
+    def page(comic_id: str, n: int, request: Request, v: str = "", w: int = 0):
         comic, each, source, numbered = page_of(comic_id, n)
-        tag = '"{0}-{1}"'.format(each["v"], hashlib.sha1(each["entry"].encode("utf-8")).hexdigest()[:10])
+        #w is the widest picture the asking device wants: a different answer, so a different tag
+        tag = '"{0}-{1}{2}"'.format(each["v"], hashlib.sha1(each["entry"].encode("utf-8")).hexdigest()[:10],
+                                    "-w{0}".format(w) if w > 0 else "")
         if request.headers.get("if-none-match") == tag:
             return Response(status_code=304, headers={"ETag": tag})
         try:
@@ -213,6 +216,8 @@ def create_app(config=None, scan_in_background=True):
         except (Busy, OSError, KeyError) as error:
             #the archive is being added to this moment; the page asks again shortly
             raise HTTPException(503, "could not read the page just now ({0}); try again".format(error))
+        if w > 0:
+            body = smaller(body, media, w) or body
         return Response(body, media_type=media,
                         headers={"ETag": tag, "Cache-Control": FOREVER if v == each["v"] else "no-cache",
                                  "Content-Disposition": shown_as(saved_as(each, media, numbered))})
